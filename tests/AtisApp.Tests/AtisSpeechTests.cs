@@ -25,6 +25,9 @@ public class AtisSpeechTests
     [InlineData("X. CTC GC ON 121.75", "contact ground control on one two one point seven five")]
     [InlineData("X. RY 28 RNAV/GPS APCH. SFL OTS", "are nav approach. S f l out of service")]
     [InlineData("X. RUNWAY IN USE 24.", "runway in use two four")]
+    [InlineData("X VRB01KT VIS 250M RVR RWY 27 650M FG", "visibility two five zero meters, runway visual range, runway two seven, six five zero meters, fog")]
+    [InlineData("X 24005MPS 200V270 VIS 1500M +SHRASN", "at five meters per second, variable between two zero zero and two seven zero, visibility one thousand five hundred meters, heavy rain and snow showers")]
+    [InlineData("X 24005KT VIS 10KM VCTS -DZ", "kilometers or more, thunderstorm in the vicinity, light drizzle")]
     public void Reads_like_a_controller(string atis, string expected)
     {
         Assert.Contains(expected, AtisSpeech.ToSpeech(atis, "Test airport"), StringComparison.OrdinalIgnoreCase);

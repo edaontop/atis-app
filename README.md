@@ -4,7 +4,7 @@ Tune an ATIS or AWOS frequency in Microsoft Flight Simulator. When nobody is bro
 
 - Uses the real-world ATIS when it is recent and agrees with the METAR
 - Otherwise builds one from the METAR and estimates the runway from live traffic
-- Covers small airports too: about 3,000 airports worldwide have both a known frequency and a live METAR
+- Works at about 1,200 airports worldwide: every one with a known ATIS frequency and a current METAR
 - Plays on your PC only and never transmits on the network
 
 **Status:** early development, not usable yet. The build plan is in [PLAN.md](PLAN.md) (in Czech).
@@ -18,7 +18,8 @@ Needs Windows and the .NET 10 SDK.
 ```powershell
 dotnet test
 dotnet run --project src/AtisApp
-dotnet run --project tools/AirportInfo -- LKPR KJFK   # what every source says
+dotnet run --project tools/AirportInfo -- LKPR KJFK   # what every source says, and the decision
+dotnet run --project tools/AirportInfo -- --audit       # check all airports in the world
 ```
 
 ## Data

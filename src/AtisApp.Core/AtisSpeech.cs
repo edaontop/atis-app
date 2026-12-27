@@ -37,6 +37,38 @@ public static class AtisSpeech
         {"PCT","percent"},{"NMRS","numerous"},{"DPNDNT","dependent"},{"CNVGG","converging"},{"CTL","control"},{"SIMULAPP","simultaneous approaches"}
     };
 
+    static readonly Dictionary<string, string> Phenomena = new Dictionary<string, string>
+    {
+        {"DZ","drizzle"},{"RA","rain"},{"SN","snow"},{"SG","snow grains"},{"IC","ice crystals"},{"PL","ice pellets"},{"GR","hail"},{"GS","small hail"},
+        {"UP","unknown precipitation"},{"BR","mist"},{"FG","fog"},{"FU","smoke"},{"VA","volcanic ash"},{"DU","dust"},{"SA","sand"},{"HZ","haze"},
+        {"PO","dust whirls"},{"SQ","squalls"},{"FC","funnel cloud"},{"SS","sandstorm"},{"DS","duststorm"}
+    };
+
+    /// <summary>Weather code in words, "-SHRASN" to "light rain and snow showers". Null when it is not one.</summary>
+    public static string? WeatherWords(string code)
+    {
+        var m = Regex.Match(code, "^([-+]?)(VC)?(MI|BC|PR|DR|BL|SH|TS|FZ)?((?:[A-Z]{2}){0,3})$");
+        string kind = m.Groups[3].Value;
+        if (!m.Success || kind.Length + m.Groups[4].Length == 0) return null;
+        var words = new List<string>();
+        for (int i = 0; i < m.Groups[4].Length; i += 2)
+        {
+            string? w;
+            if (!Phenomena.TryGetValue(m.Groups[4].Value.Substring(i, 2), out w)) return null;
+            words.Add(w);
+        }
+        string what = string.Join(" and ", words);
+        string s = kind switch
+        {
+            "SH" => what.Length > 0 ? what + " showers" : "showers",
+            "TS" => what.Length > 0 ? "thunderstorm, " + what : "thunderstorm",
+            "FZ" => "freezing " + what, "MI" => "shallow " + what, "PR" => "partial " + what, "BC" => what + " patches",
+            "DR" => "low drifting " + what, "BL" => "blowing " + what, _ => what
+        };
+        return (m.Groups[1].Value == "-" ? "light " : m.Groups[1].Value == "+" ? "heavy " : "") + s + (m.Groups[2].Success ? " in the vicinity" : "");
+    }
+
+    // Codes that are safe to expand inside free text, where "GS" or "VA" mean something else
     static readonly Dictionary<string, string> Weather = new Dictionary<string, string>
     {
         {"BR","mist"},{"FG","fog"},{"HZ","haze"},{"RA","rain"},{"SN","snow"},{"DZ","drizzle"},{"TS","thunderstorm"},{"TSRA","thunderstorm, rain"},
@@ -56,16 +88,21 @@ public static class AtisSpeech
         t = Regex.Replace(t, @"[;,.\s]*,\s*,[,\s]*|\.{2,}", ". ");     // punctuation left over from the feed
 
         t = Regex.Replace(t, @"\b(\d{4})Z", m => Say(m.Groups[1].Value) + " zulu. ");
-        t = Regex.Replace(t, @"\b(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?KT\b(?: (\d{3})V(\d{3})\b)?", Wind);
+        t = Regex.Replace(t, @"\b(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?(?:KT|(MPS))\b(?: (\d{3})V(\d{3})\b)?", Wind);
         t = Regex.Replace(t, @"\bCAVOK\b", "cav okay, ");
+        t = Regex.Replace(t, @"\bVIS 10KM\b", "visibility one zero kilometers or more, ");
+        t = Regex.Replace(t, @"\bVIS (\d{1,4})M\b", m => "visibility " + Amount(m.Groups[1].Value) + " meters, ");
+        t = Regex.Replace(t, @"\bRVR RWY (\d{2})([LRC]?) (MORE THAN |LESS THAN )?(\d+)(M|FT)\b", m => "runway visual range, runway " + Say(m.Groups[1].Value) +
+            (m.Groups[2].Length > 0 ? Side(m.Groups[2].Value) : "") + ", " + m.Groups[3].Value.ToLowerInvariant() + Amount(m.Groups[4].Value) + (m.Groups[5].Value == "M" ? " meters, " : " feet, "));
         t = Regex.Replace(t, @"(?<!\S)9999(?!\S)(?! ?(?:FT|FEET))", "visibility one zero kilometers or more, ");
         t = Regex.Replace(t, @"(?<!\S)M?(?:(\d{1,2}) )?(\d{1,2})(?:/(\d{1,2}))?SM\b", Visibility);
         t = Clouds(t);
-        t = Regex.Replace(t, @"(?<!\S)([-+]?)([A-Z]{2,6})(?!\S)", m =>
+        t = Regex.Replace(t, @"(?<!\S)([-+]?)([A-Z]{2,10})(?!\S)", m =>
         {
             string? w;
-            if (!Weather.TryGetValue(m.Groups[2].Value, out w)) return m.Value;
-            return (m.Groups[1].Value == "-" ? "light " : m.Groups[1].Value == "+" ? "heavy " : "") + w + ", ";
+            if (m.Groups[1].Length > 0 || m.Groups[2].Length >= 4) w = WeatherWords(m.Value);
+            else Weather.TryGetValue(m.Groups[2].Value, out w);
+            return w == null ? m.Value : w + ", ";
         });
         t = Regex.Replace(t, @"(?<!\S)(M?\d{2})/(M?\d{2})(?!\d)", m =>
             "temperature " + Temperature(m.Groups[1].Value) + ", dew point " + Temperature(m.Groups[2].Value) + ", ");
@@ -107,6 +144,14 @@ public static class AtisSpeech
         return s.ToString();
     }
 
+    /// <summary>250 is "two five zero", 1500 is "one thousand five hundred".</summary>
+    static string Amount(string number)
+    {
+        int n = int.Parse(number);
+        if (n < 1000 || n % 100 != 0) return Say(n.ToString());
+        return Say((n / 1000).ToString()) + " thousand" + (n % 1000 > 0 ? " " + Digits[n % 1000 / 100] + " hundred" : "");
+    }
+
     static string Phonetic(string letters)
     {
         var s = new StringBuilder();
@@ -129,7 +174,8 @@ public static class AtisSpeech
         if (dir == "000" && int.Parse(speed) == 0) return "wind calm, ";
         string s = "wind " + (dir == "VRB" ? "variable" : Say(dir)) + " at " + Say(speed.TrimStart('0'));
         if (m.Groups[3].Success) s += " gusts " + Say(m.Groups[3].Value.TrimStart('0'));
-        if (m.Groups[4].Success) s += ", variable between " + Say(m.Groups[4].Value) + " and " + Say(m.Groups[5].Value);
+        if (m.Groups[4].Success) s += " meters per second";
+        if (m.Groups[5].Success) s += ", variable between " + Say(m.Groups[5].Value) + " and " + Say(m.Groups[6].Value);
         return s + ", ";
     }
 

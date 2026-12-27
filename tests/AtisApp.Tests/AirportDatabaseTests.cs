@@ -23,9 +23,9 @@ public class AirportDatabaseTests
             "LGSM","TWR","TWR",122.1
             """),
         new StringReader("""
-            "airport_ident","closed","le_ident","le_latitude_deg","le_longitude_deg","he_ident","he_latitude_deg","he_longitude_deg"
-            "LKPR","0","06",50.0913,14.2270,"24",50.1092,14.2739
-            "LKPR","1","04",50.09,14.22,"22",50.11,14.25
+            "airport_ident","length_ft","closed","le_ident","le_latitude_deg","le_longitude_deg","he_ident","he_latitude_deg","he_longitude_deg"
+            "LKPR",12188,"0","06",50.0913,14.2270,"24",50.1092,14.2739
+            "LKPR",6890,"1","04",50.09,14.22,"22",50.11,14.25
             """),
         new StringReader("icao,mhz,description,source\nLKPR,122.160,ATIS,duplicate\nEGLL,128.080,ATIS,test\n"),
         new StringReader("SERVICED_FACILITY,FACILITY_TYPE,FREQ,FREQ_USE,SECTORIZATION\n01M,ASOS_AWOS,119.3,01M AWOS-3PT,\n01M,ATCT,112.5,ATIS,\n"));

@@ -17,4 +17,4 @@ public record WeatherFrequency(double Mhz, BroadcastKind Kind, string Descriptio
 
 /// <summary>One landing direction of a runway.</summary>
 /// <param name="TrueHeading">Degrees from true north, computed from the two thresholds.</param>
-public record RunwayEnd(string Name, double Lat, double Lon, double TrueHeading);
+public record RunwayEnd(string Name, double Lat, double Lon, double TrueHeading, double LengthFeet = 0);

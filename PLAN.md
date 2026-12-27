@@ -7,7 +7,7 @@ Zdarma, open source, Windows, bez vlastního serveru. Nejdřív MSFS + VATSIM, p
 
 1. Z MSFS (SimConnect) přečte naladěnou frekvenci, hlasitost rádia a polohu letadla.
 2. Zjistí letiště a typ stanice. MSFS to ví sám (`COM ACTIVE FREQ TYPE` a `COM ACTIVE FREQ IDENT`), jinak podle frekvence a polohy.
-   ATIS = celé hlášení. AWOS/ASOS (malá letiště) = jen počasí, bez dráhy a písmene. Letiště bez obojího = ticho.
+   Hraje jen na letištích, která mají frekvenci ATIS a zároveň aktuální METAR. Jinak ticho (i u AWOS/ASOS).
 3. Stáhne všechny zdroje pro to letiště, zhruba jednou za 5 minut.
 4. Porovná je a rozhodne (níže).
 5. Text převede na řeč, přidá rádiový efekt a opakuje, dokud pilot nepřeladí.
@@ -69,7 +69,7 @@ Vrátit se k tomu, až budou stovky pilotů najednou: malá mezipaměť pro atis
 | 8 | Na VATSIMu není řídící letiště (DEL/GND/TWR/APP) bez ATIS | dráhu nehlásit, řekne ji řídící |
 
 Přílety a odlety se kontrolují zvlášť. Žádné viditelné letadlo znamená "nevím", ne "nikdo nelétá".
-Bez METARu se kontroly 4 a 5 nedají udělat. Čerstvý ATIS se pak přehraje s označením "neověřeno".
+Bez aktuálního METARu se nehraje nic. Když se některá kontrola nedá udělat, ukáže se jako "nevím" a nebrání přehrání.
 
 ## Rozhodnutí
 
@@ -110,11 +110,12 @@ Hotovo, když se otevře prázdné okno a testy projdou.
 Hotovo, když appka pro zadané letiště vypíše všechno, co o něm ví.
 
 ### 4. Kontroly a rozhodnutí
-- [ ] 8 kontrol z tabulky výše, každá s vlastním testem
-- [ ] dráha podle letadel v ose: poloha každé 2 minuty, paměť 30 minut
-- [ ] generátor ATIS z METARu včetně písmene, zvlášť AWOS (jen počasí)
-- [ ] číst evropskou dohlednost v metrech a RVR (`0250 R27/0650N`)
-- [ ] volba "přehrát i tak", když je ATIS na síti
+- [x] 8 kontrol z tabulky výše, každá s vlastním testem
+- [x] dráha podle letadel v ose, paměť 30 minut
+- [ ] obnovovat polohu letadel každé 2 minuty (v kroku 5, až appka poběží nepřetržitě)
+- [x] generátor ATIS z METARu včetně písmene
+- [x] číst evropskou dohlednost v metrech a RVR (`0250 R27/0650N`)
+- [x] volba "přehrát i tak", když je ATIS na síti
 
 Hotovo, když u každého letiště řekne "reálný / generovaný / ticho" a proč.
 
@@ -145,7 +146,14 @@ Hotovo, když jde celá appka vyzkoušet bez MSFS.
 - [ ] název, licence, návod v angličtině, uvedení zdrojů (adsb.lol, OurAirports...)
 - [ ] GitHub, video, příspěvek pro komunitu
 
-### 11. Další simulátory a sítě
+### 11. ATIS do letadla (D-ATIS) a tisk
+- [ ] tlačítko "Poslat do letadla": text jako telex přes síť Hoppie ACARS na volací znak pilota
+- [ ] pilot zadá vlastní Hoppie kód; appka ho uloží šifrovaně a nikam jinam neposílá
+- [ ] posílat jen na žádost pilota a jen když je letadlo na Hoppie online (pravidlo Hoppie)
+- [ ] vytisknout tlačítkem tiskárny v letadle; vyzkoušet, která letadla to umí (FlyByWire, Fenix, PMDG, iniBuilds)
+- [ ] záloha: vytisknout na normální tiskárně
+
+### 12. Další simulátory a sítě
 - [ ] X-Plane 12.1.1+ přes jeho vestavěné Web API (port 8086), frekvence z apt.dat v počítači uživatele
 - [ ] vyzkoušet IVAO s piloty
 

@@ -18,11 +18,11 @@ public class AirportDatabase
 
     public Airport? Find(string icao) => airports.GetValueOrDefault(icao.ToUpperInvariant());
 
-    /// <summary>The nearest airport whose ATIS or AWOS is on this frequency and can be received at this position.</summary>
+    /// <summary>The nearest airport whose ATIS is on this frequency and can be received at this position.</summary>
     /// <param name="altitudeFeet">Aircraft altitude above sea level.</param>
     public Airport? FindByFrequency(double mhz, double lat, double lon, double altitudeFeet) =>
         airports.Values
-            .Where(a => a.Frequencies.Any(f => SameChannel(f.Mhz, mhz)))
+            .Where(a => a.Frequencies.Any(f => f.Kind == BroadcastKind.Atis && SameChannel(f.Mhz, mhz)))
             .Select(a => (Airport: a, Nm: RadioRange.DistanceNm(lat, lon, a.Lat, a.Lon)))
             .Where(x => RadioRange.Signal(x.Nm, altitudeFeet - x.Airport.ElevationFeet) > 0)
             .OrderBy(x => x.Nm)
@@ -81,9 +81,9 @@ public class AirportDatabase
         {
             if (row("closed") == "1" || Number(row("le_latitude_deg")) is not { } lat1 || Number(row("le_longitude_deg")) is not { } lon1 ||
                 Number(row("he_latitude_deg")) is not { } lat2 || Number(row("he_longitude_deg")) is not { } lon2) continue;
-            double heading = Heading(lat1, lon1, lat2, lon2);
-            Add(ends, row("airport_ident"), new RunwayEnd(row("le_ident"), lat1, lon1, heading));
-            Add(ends, row("airport_ident"), new RunwayEnd(row("he_ident"), lat2, lon2, (heading + 180) % 360));
+            double heading = Heading(lat1, lon1, lat2, lon2), length = Number(row("length_ft")) ?? 0;
+            Add(ends, row("airport_ident"), new RunwayEnd(row("le_ident"), lat1, lon1, heading, length));
+            Add(ends, row("airport_ident"), new RunwayEnd(row("he_ident"), lat2, lon2, (heading + 180) % 360, length));
         }
 
         var result = new Dictionary<string, Airport>();
