@@ -99,6 +99,7 @@ public class PlaybackTests
         Assert.Contains("runway two four", Assert.Single(output.Played));
         Assert.StartsWith("Roozinyeh", output.Played[0]);
         Assert.Equal((1, 0.7), (output.Signal, output.Volume));
+        Assert.Contains(session.Status.Answers, a => a.Url == "https://aviationweather.gov/api/data/metar?ids=LKPR");
     }
 
     [Fact]

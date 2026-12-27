@@ -138,6 +138,7 @@ Hotovo, když u každého letiště řekne "reálný / generovaný / ticho" a pr
 ### 6. Zkušební režim bez simulátoru
 - [x] okno se zkušebním letadlem: letiště, frekvence, vzdálenost, výška, hlasitost, přílet k letišti
 - [x] 12 zkušebních scénářů s předem daným správným výsledkem (jen v automatických testech, v okně jsou vždy skutečná data)
+- [x] klikací odkazy na zdroje každého rozhodnutí v okně vývojáře
 - [x] deník rozhodnutí v počítači: odkazy na zdroje, jejich původní odpovědi, kontroly a výsledek
 - [x] `publish.ps1` sestaví appku do jednoho souboru
 - [x] měření přesnosti: `dotnet run --project tools/AirportInfo -- --accuracy`

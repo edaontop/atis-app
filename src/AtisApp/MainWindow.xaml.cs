@@ -3,6 +3,7 @@ using System.IO;
 using System.Net.Http;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Threading;
 using AtisApp.Audio;
@@ -30,7 +31,7 @@ public partial class MainWindow : Window
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(0.5) };
     AirportDatabase? database;
     AtisSession? session;
-    string logProblem = "";
+    string logProblem = "", shownLinks = "";
     bool on;
 
     static string DataFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AtisApp");
@@ -123,6 +124,7 @@ public partial class MainWindow : Window
 
     void ShowStatus()
     {
+        ShowLinks(on && Developer ? session!.Status : SessionStatus.Nothing);
         if (!on) { Show("OFF", Gray, "Radio is off", "Choose an airport and turn the radio on."); return; }
         if (simulator.Airport == null) { Show("NOTHING", Gray, "Unknown airport", "Enter a four-letter code, such as LKPR."); return; }
         if (FrequencyBox.Items.Count == 0) { Show("SILENT", Gray, simulator.Airport.Name, "This airport has no known ATIS frequency."); return; }
@@ -146,6 +148,47 @@ public partial class MainWindow : Window
         }
         string source = d.Time is { } t ? $"{d.Source}, {t:HH:mm}Z   Signal {s.Signal:P0}" : "";
         Show(badge, color, s.Airport.Name, d.Reason, string.Join("   ", new[] { source, logProblem }.Concat(s.Problems).Where(x => x.Length > 0)), d.Text, d.Checks);
+    }
+
+    // The links lead to the live services, which may have changed since. The log keeps the original answers.
+    void ShowLinks(SessionStatus status)
+    {
+        string key = status.Airport?.Icao + string.Join("|", status.Answers.Select(a => a.Url + a.Time.Ticks));
+        if (key == shownLinks) return;   // rebuilding them all the time would swallow clicks
+        shownLinks = key;
+        SourceLinks.Inlines.Clear();
+        SourceLinks.Visibility = status.Answers.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (status.Airport is not { } airport) return;
+        SourceLinks.Inlines.Add(new Bold(new Run("Sources")));
+        foreach (var a in status.Answers.OrderBy(a => a.Url.Contains("aviationweather") ? 0 : a.Url.Contains("metar") ? 1 : 2))
+        {
+            var url = new Uri(a.Url);
+            string name = url.Host switch
+            {
+                "aviationweather.gov" => "METAR",
+                "metar.vatsim.net" => "METAR, second source",
+                "atis.info" => "Real ATIS",
+                "api.adsb.lol" => "Aircraft",
+                "data.vatsim.net" => "VATSIM: who is online",
+                "api.ivao.aero" => "IVAO: who is online",
+                _ => url.Host
+            };
+            SourceLinks.Inlines.Add(new LineBreak());
+            AddLink(name, url);
+            if (url.Host == "api.adsb.lol")
+            {
+                SourceLinks.Inlines.Add(new Run("  "));
+                AddLink("on a map", new Uri(FormattableString.Invariant($"https://adsb.lol/?lat={airport.Lat:F4}&lon={airport.Lon:F4}&zoom=11")));
+            }
+            SourceLinks.Inlines.Add(new Run($"   {url.Host}, read at {a.Time:HH:mm:ss}Z{(a.Text.Length == 0 ? ", nothing there" : "")}") { Foreground = Gray });
+        }
+    }
+
+    void AddLink(string text, Uri url)
+    {
+        var link = new Hyperlink(new Run(text)) { NavigateUri = url, ToolTip = url.ToString() };
+        link.RequestNavigate += (_, e) => Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
+        SourceLinks.Inlines.Add(link);
     }
 
     void Show(string badge, Brush color, string heading, string reason, string source = "", string text = "", IReadOnlyList<Check>? checks = null)

@@ -57,6 +57,7 @@
                     <TextBlock x:Name="Heading" FontSize="24" FontWeight="SemiBold" Margin="0,8,0,0" TextWrapping="Wrap" />
                     <TextBlock x:Name="Reason" Foreground="#3A444D" Margin="0,4,0,0" TextWrapping="Wrap" />
                     <TextBlock x:Name="SourceLine" Foreground="#5B6670" Margin="0,4,0,0" TextWrapping="Wrap" />
+                    <TextBlock x:Name="SourceLinks" Margin="0,12,0,0" TextWrapping="Wrap" LineHeight="22" Visibility="Collapsed" />
                 </StackPanel>
                 <TextBlock Grid.Row="1" x:Name="ChecksTitle" Text="Checks" FontWeight="SemiBold" Margin="0,16,0,4" />
                 <ScrollViewer Grid.Row="2" x:Name="ChecksPanel" VerticalScrollBarVisibility="Auto">

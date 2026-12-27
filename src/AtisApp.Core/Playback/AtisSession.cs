@@ -15,6 +15,9 @@ public record SessionSettings
 /// <param name="Decision">Null while the sources are being read.</param>
 public record SessionStatus(Airport? Airport, double Signal, AtisDecision? Decision, IReadOnlyList<string> Problems)
 {
+    /// <summary>What the sources answered, with links.</summary>
+    public IReadOnlyList<SourceAnswer> Answers { get; init; } = [];
+
     public static readonly SessionStatus Nothing = new(null, 0, null, []);
 }
 
@@ -76,7 +79,7 @@ public class AtisSession(AirportDatabase database, AirportReporter reporter, Ati
             var report = await reporter.GetAsync(a, settings.Network, token);
             token.ThrowIfCancellationRequested();   // the pilot tuned away meanwhile
             var decision = decider.Decide(report, kind, settings.Decision, now);
-            Status = Status with { Decision = decision, Problems = report.Problems };
+            Status = Status with { Decision = decision, Problems = report.Problems, Answers = report.Answers };
             Decided?.Invoke(report, decision);
             if (decision.Text == playing) return;
             playing = decision.Text;
