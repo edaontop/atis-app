@@ -19,7 +19,7 @@ public partial class MainWindow : Window
     record FrequencyItem(double Mhz, string Text) { public override string ToString() => Text; }
     record CheckRow(string Result, Brush Color, string Name, string Detail);
 
-    static readonly Brush Green = Brush("#1B7F4B"), Amber = Brush("#9A6200"), Red = Brush("#B3261E"), Gray = Brush("#5B6670");
+    static readonly Brush Green = Brush("#1B7F4B"), Amber = Brush("#9A6200"), Blue = Brush("#1F5FAF"), Red = Brush("#B3261E"), Gray = Brush("#5B6670");
 
     /// <summary>Started with --dev: shows the aircraft position, checks and failures, and writes the log. Pilots get the simple window.</summary>
     static readonly bool Developer = Environment.GetCommandLineArgs().Contains("--dev");
@@ -88,15 +88,17 @@ public partial class MainWindow : Window
     void Tick()
     {
         if (on && FlyBox.IsChecked == true) DistanceSlider.Value -= 0.5;   // 60 NM a minute, sped up for testing
-        session!.Update(on ? simulator.Read() : null, DateTime.UtcNow);
+        session!.Update(on ? simulator.Read() : null, DateTime.UtcNow, simulator.Airport);
         ShowStatus();
     }
 
     void FindAirport()
     {
         simulator.Airport = database?.Find(AirportBox.Text);
-        FrequencyBox.ItemsSource = simulator.Airport?.Frequencies.Where(f => f.Kind == BroadcastKind.Atis)
-            .Select(f => new FrequencyItem(f.Mhz, FormattableString.Invariant($"{f.Mhz:F3}  {f.Description}"))).ToList();
+        var items = simulator.Airport?.Frequencies.Where(f => f.Kind == BroadcastKind.Atis)
+            .Select(f => new FrequencyItem(f.Mhz, FormattableString.Invariant($"{f.Mhz:F3}  {f.Description}"))).ToList() ?? [];
+        if (items.Count == 0 && simulator.Airport != null) items.Add(new FrequencyItem(0, "not known, use the code"));
+        FrequencyBox.ItemsSource = items;
         FrequencyBox.SelectedIndex = 0;
         simulator.Mhz = (FrequencyBox.SelectedItem as FrequencyItem)?.Mhz ?? 0;
     }
@@ -127,12 +129,13 @@ public partial class MainWindow : Window
         ShowLinks(on && Developer ? session!.Status : SessionStatus.Nothing);
         if (!on) { Show("OFF", Gray, "Radio is off", "Choose an airport and turn the radio on."); return; }
         if (simulator.Airport == null) { Show("NOTHING", Gray, "Unknown airport", "Enter a four-letter code, such as LKPR."); return; }
-        if (FrequencyBox.Items.Count == 0) { Show("SILENT", Gray, simulator.Airport.Name, "This airport has no known ATIS frequency."); return; }
         var s = session!.Status;
         if (s.Airport == null) { Show("OUT OF RANGE", Gray, simulator.Airport.Name, "Come closer or climb."); return; }
         if (s.Decision is not { } d) { Show("CHECKING", Gray, s.Airport.Name, Developer && s.Problems.Count > 0 ? string.Join(" ", s.Problems) : "Comparing the sources."); return; }
 
-        var (badge, color) = d.Outcome switch { Outcome.Real => ("REAL ATIS", Green), Outcome.Generated => ("GENERATED, NOT REAL", Amber), _ => ("SILENT", Gray) };
+        var (badge, color) = d.Outcome switch { Outcome.Real => ("REAL ATIS", Green), Outcome.Generated when d.Parts.Any(p => p.Name.StartsWith("Runway") && p.Origin == Origin.Verified) => ("GENERATED, RUNWAY VERIFIED", Blue),
+            Outcome.Generated when d.Parts.Any(p => p.Name.StartsWith("Runway") && p.Origin == Origin.Missing) => ("GENERATED, NO RUNWAY", Amber),
+            Outcome.Generated => ("GENERATED, RUNWAY ESTIMATED", Amber), _ => ("SILENT", Gray) };
         if (!Developer)
         {
             string text = d.Outcome switch
@@ -142,12 +145,12 @@ public partial class MainWindow : Window
                 _ => d.Reason
             };
             // The pilot must know when a controller's ATIS is the valid one
-            if (d.Outcome != Outcome.Silent && d.Checks[0].Result == CheckResult.Failed) text += " A controller broadcasts another ATIS on the network, and that one applies.";
-            Show(badge, color, s.Airport.Name, text, text: d.Text);
+            if (d.Outcome != Outcome.Silent && d.Checks[0].Result == CheckResult.Online) text += " A controller broadcasts another ATIS on the network, and that one applies.";
+            Show(badge, color, s.Airport.Name, text, text: d.Text, parts: d.Parts);
             return;
         }
         string source = d.Time is { } t ? $"{d.Source}, {t:HH:mm}Z   Signal {s.Signal:P0}" : "";
-        Show(badge, color, s.Airport.Name, d.Reason, string.Join("   ", new[] { source, logProblem }.Concat(s.Problems).Where(x => x.Length > 0)), d.Text, d.Checks);
+        Show(badge, color, s.Airport.Name, d.Reason, string.Join("   ", new[] { source, logProblem }.Concat(s.Problems).Where(x => x.Length > 0)), d.Text, d.Checks, d.Parts);
     }
 
     // The links lead to the live services, which may have changed since. The log keeps the original answers.
@@ -167,7 +170,8 @@ public partial class MainWindow : Window
             {
                 "aviationweather.gov" => "METAR",
                 "metar.vatsim.net" => "METAR, second source",
-                "atis.info" => "Real ATIS",
+                "atis.info" => "Real ATIS, USA",
+                "atis.guru" => "Real ATIS, world",
                 "api.adsb.lol" => "Aircraft",
                 "data.vatsim.net" => "VATSIM: who is online",
                 "api.ivao.aero" => "IVAO: who is online",
@@ -182,6 +186,15 @@ public partial class MainWindow : Window
             }
             SourceLinks.Inlines.Add(new Run($"   {url.Host}, read at {a.Time:HH:mm:ss}Z{(a.Text.Length == 0 ? ", nothing there" : "")}") { Foreground = Gray });
         }
+        if (!status.Answers.Any(a => a.Url.Contains("atis.guru"))) AddCompareLink(airport.Icao);
+    }
+
+    // Worth a look even when the first source had an ATIS
+    void AddCompareLink(string icao)
+    {
+        SourceLinks.Inlines.Add(new LineBreak());
+        SourceLinks.Inlines.Add(new Run("Compare yourself: "));
+        AddLink("atis.guru", new Uri("https://atis.guru/atis/" + icao));
     }
 
     void AddLink(string text, Uri url)
@@ -191,7 +204,7 @@ public partial class MainWindow : Window
         SourceLinks.Inlines.Add(link);
     }
 
-    void Show(string badge, Brush color, string heading, string reason, string source = "", string text = "", IReadOnlyList<Check>? checks = null)
+    void Show(string badge, Brush color, string heading, string reason, string source = "", string text = "", IReadOnlyList<Check>? checks = null, IReadOnlyList<Part>? parts = null)
     {
         BadgeText.Text = badge;
         Badge.Background = color;
@@ -199,9 +212,19 @@ public partial class MainWindow : Window
         Reason.Text = reason;
         SourceLine.Text = source;
         if (AtisText.Text != text) AtisText.Text = text;
+        PartsTitle.Visibility = parts?.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        PartsList.ItemsSource = parts?.Select(p => p.Origin switch
+        {
+            Origin.Real => new CheckRow("Real", Green, p.Name, p.Detail),
+            Origin.Verified => new CheckRow("Verified", Green, p.Name, p.Detail),
+            Origin.Estimated => new CheckRow("Estimated", Amber, p.Name, p.Detail),
+            Origin.Invented => new CheckRow("Made up", Red, p.Name, p.Detail),
+            _ => new CheckRow("Left out", Gray, p.Name, p.Detail)
+        }).ToList();
         ChecksList.ItemsSource = checks?.Select(c => c.Result switch
         {
             CheckResult.Passed => new CheckRow("OK", Green, c.Name, c.Detail),
+            CheckResult.Online => new CheckRow("Online", Amber, c.Name, c.Detail),
             CheckResult.Failed => new CheckRow("Failed", Red, c.Name, c.Detail),
             _ => new CheckRow("Unknown", Gray, c.Name, c.Detail)
         }).ToList();

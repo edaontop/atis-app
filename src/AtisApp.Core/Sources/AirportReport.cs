@@ -35,8 +35,17 @@ public class AirportReporter(WebSource source)
             _ => Task.FromResult(new NetworkAirport([], []))
         });
         var metar = Try("METAR", new MetarSource(web).GetAsync(airport.Icao, cancel));
-        var atis = Try("Real ATIS", new RealAtisSource(web).GetAsync(airport.Icao, cancel));
+        var atis = Try("Real ATIS", RealAtisAsync());
         var landings = Try("Traffic", new Traffic(web).GetLandingsAsync(airport, cancel));
+
+        // atis.guru is a small site, so it is asked only when the first source has nothing
+        async Task<IReadOnlyList<RealAtis>> RealAtisAsync()
+        {
+            IReadOnlyList<RealAtis> us = [];
+            try { us = await new RealAtisSource(web).GetAsync(airport.Icao, cancel); }
+            catch (HttpRequestException) { }
+            return us.Count > 0 ? us : await new AtisGuru(web).GetAsync(airport.Icao, cancel);
+        }
         return new AirportReport(airport, await online, await metar, await atis, await landings, problems) { Answers = web.Answers };
     }
 }

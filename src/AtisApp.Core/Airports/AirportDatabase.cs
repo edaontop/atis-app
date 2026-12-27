@@ -8,6 +8,9 @@ public class AirportDatabase
     const string BaseUrl = "https://davidmegginson.github.io/ourairports-data/";
     static readonly string[] Files = ["airports.csv", "airport-frequencies.csv", "runways.csv"];
     const string FaaFile = "faa-frequencies.csv";
+    // Our extract of FlightGear data. GPL, so it is downloaded and never built into the app.
+    const string FlightGearUrl = "https://raw.githubusercontent.com/edaontop/atis-app/main/data/flightgear/";
+    const string FlightGearAtis = "atis.csv", FlightGearIls = "ils.csv";
     static readonly TimeSpan MaxFileAge = TimeSpan.FromDays(28);
 
     readonly Dictionary<string, Airport> airports;
@@ -40,6 +43,8 @@ public class AirportDatabase
             if (!await Refresh(file, () => http.GetByteArrayAsync(BaseUrl + file, cancel)))
                 throw new HttpRequestException("Could not download " + file);
         bool hasFaa = await Refresh(FaaFile, () => FaaFrequencies.DownloadAsync(http, DateTime.UtcNow, cancel));   // useful, but not required
+        foreach (string file in new[] { FlightGearAtis, FlightGearIls })
+            await Refresh(file, () => http.GetByteArrayAsync(FlightGearUrl + file, cancel));
 
         // Returns false only when there is no copy at all
         async Task<bool> Refresh(string file, Func<Task<byte[]>> download)
@@ -60,10 +65,15 @@ public class AirportDatabase
         using var r = File.OpenText(Path.Combine(folder, Files[2]));
         using var corrections = new StreamReader(typeof(AirportDatabase).Assembly.GetManifestResourceStream("atis-frequencies.csv")!);
         using TextReader faa = hasFaa ? File.OpenText(Path.Combine(folder, FaaFile)) : new StringReader("");
-        return Parse(a, f, r, corrections, faa);
+        using var moreAtis = OpenIfThere(FlightGearAtis);
+        using var ils = OpenIfThere(FlightGearIls);
+        return Parse(a, f, r, corrections, faa, moreAtis, ils);
+
+        TextReader OpenIfThere(string file) => File.Exists(Path.Combine(folder, file)) ? File.OpenText(Path.Combine(folder, file)) : new StringReader("");
     }
 
-    public static AirportDatabase Parse(TextReader airports, TextReader frequencies, TextReader runways, TextReader corrections, TextReader faa)
+    public static AirportDatabase Parse(TextReader airports, TextReader frequencies, TextReader runways, TextReader corrections, TextReader faa,
+        TextReader? flightGearAtis = null, TextReader? flightGearIls = null)
     {
         var world = new Dictionary<string, List<WeatherFrequency>>();
         foreach (var row in Csv.Read(frequencies)) AddFrequency(world, row("airport_ident"), row("frequency_mhz"), row("type") + " " + row("description"), row("description"));
@@ -75,6 +85,10 @@ public class AirportDatabase
             string description = $"{row("FREQ_USE")} {row("SECTORIZATION")}".Trim();
             AddFrequency(us, row("SERVICED_FACILITY"), row("FREQ"), row("FACILITY_TYPE") + " " + description, description);
         }
+
+        var more = new Dictionary<string, List<WeatherFrequency>>();
+        foreach (var row in Csv.Read(flightGearAtis ?? TextReader.Null)) AddFrequency(more, row("icao"), row("mhz"), "ATIS", row("description"));
+        var ils = Csv.Read(flightGearIls ?? TextReader.Null).Select(row => (row("icao"), row("runway"))).ToHashSet();
 
         var ends = new Dictionary<string, List<RunwayEnd>>();
         foreach (var row in Csv.Read(runways))
@@ -97,7 +111,10 @@ public class AirportDatabase
             foreach (var list in new[] { row("iso_country") == "US" ? us.GetValueOrDefault(row("local_code")) : null, ours.GetValueOrDefault(icao), world.GetValueOrDefault(ident) })
                 foreach (var item in list ?? [])
                     if (!all.Any(x => SameChannel(x.Mhz, item.Mhz))) all.Add(item);
-            result[icao] = new Airport(icao, row("name"), lat, lon, Number(row("elevation_ft")) ?? 0, all, ends.GetValueOrDefault(ident) ?? []);
+            // The community data are older, so they only fill gaps
+            if (!all.Any(x => x.Kind == BroadcastKind.Atis)) all.AddRange(more.GetValueOrDefault(icao) ?? []);
+            var runwayEnds = (ends.GetValueOrDefault(ident) ?? []).Select(e => e with { HasIls = ils.Contains((icao, e.Name)) }).ToList();
+            result[icao] = new Airport(icao, row("name"), lat, lon, Number(row("elevation_ft")) ?? 0, all, runwayEnds);
         }
         return new AirportDatabase(result);
     }

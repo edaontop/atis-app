@@ -8,6 +8,7 @@ using AtisApp.Core.Sources;
 
 // AirportInfo --coverage                how many airports in the world the app can serve right now
 // AirportInfo --audit                   checks every live US ATIS and writes one for every airport in the world
+// AirportInfo --flightgear <folder>     rebuilds our extract of the FlightGear data
 // AirportInfo --accuracy [minutes]      watches US traffic, writes our own ATIS and compares it with the real one
 // AirportInfo [--ivao] LKPR KJFK ...    prints what every source says about the airports
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
@@ -21,6 +22,7 @@ var database = await AirportDatabase.LoadAsync(http, folder);
 var decider = new AtisDecider(new LandingHistory(), new AtisGenerator());
 if (args[0] == "--audit") { await Audit(); return 0; }
 if (args[0] == "--accuracy") { await Accuracy(args.Length > 1 ? int.Parse(args[1]) : 12); return 0; }
+if (args[0] == "--flightgear") { await ExtractFlightGear(args[1]); return 0; }
 if (args[0] == "--coverage") { await PrintCoverage(); return 0; }
 var reporter = new AirportReporter(new WebSource(http));
 
@@ -41,13 +43,42 @@ foreach (string icao in args)
     Console.WriteLine($"  Real ATIS       {List(r.RealAtis, a => $"{a.Kind} {a.Letter} [{Age(a.Time)}, {a.Source}]")}");
     Console.WriteLine($"  Landing now     {List(r.Landings, l => $"{l.Runway.Name}: {l.Aircraft.Callsign} at {l.DistanceNm:F1} NM")}");
     var d = decider.Decide(r, AtisKind.Combined, new DecisionOptions(), DateTime.UtcNow);
-    foreach (var c in d.Checks) Console.WriteLine($"    {c.Result switch { CheckResult.Passed => "ok  ", CheckResult.Failed => "FAIL", _ => "?   " }} {c.Name,-32} {c.Detail}");
+    foreach (var c in d.Checks) Console.WriteLine($"    {c.Result switch { CheckResult.Passed => "ok  ", CheckResult.Failed => "FAIL", CheckResult.Online => "ONLN", _ => "?   " }} {c.Name,-32} {c.Detail}");
     Console.WriteLine($"  => {d.Outcome.ToString().ToUpperInvariant()}: {d.Reason}");
+    foreach (var p in d.Parts) Console.WriteLine($"     {p.Origin,-10} {p.Name}: {p.Detail}");
     if (d.Text.Length > 0) Console.WriteLine($"     {d.Text}");
     foreach (string p in r.Problems) Console.WriteLine($"  PROBLEM         {p}");
     Console.WriteLine();
 }
 return 0;
+
+async Task ExtractFlightGear(string folder)
+{
+    const string Base = "https://gitlab.com/flightgear/fgdata/-/raw/next/";
+    async IAsyncEnumerable<string> Lines(string path)
+    {
+        using var reader = new StreamReader(new GZipStream(await http.GetStreamAsync(Base + path), CompressionMode.Decompress));
+        while (await reader.ReadLineAsync() is { } line) yield return line.TrimEnd();
+    }
+    var atis = new SortedSet<string>(StringComparer.Ordinal);
+    string icao = "";
+    await foreach (string line in Lines("Airports/apt.dat.ws3.gz"))
+    {
+        // "1 1234 0 0 LKPR Prague" starts an airport, "1050 122160 ATIS" is a weather broadcast in kHz
+        var w = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (w.Length < 3) continue;
+        if (w[0] is "1" or "16" or "17" && w.Length > 4) icao = w[4];
+        else if (w[0] == "1302" && w[1] == "icao_code") icao = w[2];
+        else if (w[0] == "1050" && icao.Length == 4 && line.Contains("ATIS", StringComparison.OrdinalIgnoreCase) && int.TryParse(w[1], out int khz) && khz is >= 118000 and < 137000)
+            atis.Add(FormattableString.Invariant($"{icao},{khz / 1000.0:F3},{string.Join(' ', w[2..]).Replace(',', ' ').Replace('"', ' ')}"));
+    }
+    var ils = new SortedSet<string>(StringComparer.Ordinal);
+    await foreach (string line in Lines("Navaids/nav.dat.gz"))
+        if (line.Split(' ', StringSplitOptions.RemoveEmptyEntries) is ["4", _, _, _, _, _, _, _, var airport, var runway, .. var type] && string.Concat(type).StartsWith("ILS")) ils.Add($"{airport},{runway}");
+    await File.WriteAllTextAsync(Path.Combine(folder, "atis.csv"), "icao,mhz,description\n" + string.Join('\n', atis) + "\n");
+    await File.WriteAllTextAsync(Path.Combine(folder, "ils.csv"), "icao,runway\n" + string.Join('\n', ils) + "\n");
+    Console.WriteLine($"{atis.Count} ATIS frequencies, {ils.Count} ILS runways");
+}
 
 async Task<Dictionary<string, Metar>> AllMetars()
 {
@@ -78,10 +109,10 @@ async Task Audit()
 
     var outcomes = new Dictionary<string, int>();
     var leftovers = new Dictionary<string, int>();
-    foreach (var airport in database.All.Where(a => a.Frequencies.Any(f => f.Kind == BroadcastKind.Atis)))
+    foreach (var airport in database.All.Where(a => metars.ContainsKey(a.Icao)))
     {
         var d = decider.Decide(new AirportReport(airport, nobody, metars.GetValueOrDefault(airport.Icao), [], null, []), AtisKind.Combined, new DecisionOptions(), now);
-        string key = d.Outcome == Outcome.Silent ? d.Reason : d.Text.Contains("RWY") && d.Text.Contains("EXPECT") ? "Generated with runway" : "Generated without runway";
+        string key = d.Outcome == Outcome.Silent ? d.Reason : d.Text.Contains("RWY") && true ? "Generated with runway" : "Generated without runway";
         outcomes[key] = outcomes.GetValueOrDefault(key) + 1;
         if (d.Outcome == Outcome.Silent) continue;
         // Left-over digits or a missing part mean the text would be read wrongly

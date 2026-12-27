@@ -36,8 +36,32 @@ public class DecisionTests
     [Fact] public void Network_atis_can_be_played_over() => Assert.Equal(Outcome.Real, Decide(real: Real(), atis: [Atis], controllers: [Tower], playOver: true).Outcome);
     [Fact] public void No_metar_means_silence() => Assert.Equal(Outcome.Silent, Decide(real: Real(), noMetar: true).Outcome);
     [Fact] public void Old_metar_means_silence() => Assert.Equal(Outcome.Silent, Decide(metar: Report(age: 91)).Outcome);
-    [Fact] public void Airport_with_only_AWOS_means_silence()
-        => Assert.Equal(Outcome.Silent, Decide(airport: Field with { Frequencies = [new(119.3, BroadcastKind.AutomaticWeather, "AWOS")] }).Outcome);
+    [Fact]
+    public void Every_part_says_where_it_comes_from()
+    {
+        static string Origins(AtisDecision d) => string.Join(", ", d.Parts.Select(p => $"{p.Name}={p.Origin}"));
+        var ils = Field with { Runways = Field.Runways.Select(r => r with { HasIls = r.Name == "24R" }).ToList() };
+        Assert.Equal("Whole text=Real", Origins(Decide(real: Real())));
+        Assert.Equal("Weather=Verified, Runway 24R=Verified, ILS approach=Estimated, Letter P=Invented", Origins(Decide(airport: ils, landings: Landings(R24R, R24R))));
+        Assert.Equal("Weather=Verified, Runway 24L=Estimated, Approach type=Missing, Letter P=Invented", Origins(Decide(airport: ils, landings: Landings(R24L))));
+        Assert.Equal("Weather=Verified, Runway=Missing, Letter P=Invented", Origins(Decide(metar: Report("00000KT CAVOK 10/05 Q1016"))));
+        Assert.Contains("RWY IN USE 24R. ILS APCH.", Decide(airport: ils).Text);
+    }
+
+    [Fact]
+    public void Network_atis_is_named_and_is_not_a_failure()
+    {
+        var check = Decide(atis: [Atis]).Checks[0];
+        Assert.Equal(("ATIS on the network", CheckResult.Online, "KTST_ATIS"), (check.Name, check.Result, check.Detail));
+    }
+
+    [Fact]
+    public void Departure_only_runway_is_not_guessed()
+    {
+        // Frankfurt: 18 has no ILS, 25C has one. Wind 200 favours 18.
+        RunwayEnd r18 = new("18", 0, 0, 180, 13000), r25 = new("25C", 0, 0, 250, 13000) { HasIls = true }, r07 = new("07C", 0, 0, 70, 13000) { HasIls = true };
+        Assert.Equal(["25C"], RunwayPicker.Pick(Field with { Runways = [r18, r25, r07] }, new Dictionary<string, int>(), WeatherValues.FindWind("20010KT")).Runways);
+    }
 
     public static TheoryData<string, int, string> BadRealAtis => new()
     {
@@ -56,7 +80,7 @@ public class DecisionTests
         var d = Decide(real: Real(text, age), landings: Landings(R24R, R24R, R24R));
         Assert.Equal(Outcome.Generated, d.Outcome);
         Assert.Contains(d.Checks, c => c.Name == failed && c.Result == CheckResult.Failed);
-        Assert.Contains("LANDING RWY 24R.", d.Text);
+        Assert.Contains("RWY IN USE 24R.", d.Text);
     }
 
     [Fact]

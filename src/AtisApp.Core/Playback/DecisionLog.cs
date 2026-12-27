@@ -27,6 +27,8 @@ public class DecisionLog(string folder)
         Line($"{now:yyyy-MM-dd HH:mm:ss}Z  {report.Airport.Icao}  {report.Airport.Name}");
         Line($"DECISION  {decision.Outcome.ToString().ToUpperInvariant()}: {decision.Reason}");
         if (decision.Text.Length > 0) Line($"TEXT      {decision.Text}");
+        Line($"\nWHERE EACH PART COMES FROM");
+        foreach (var p in decision.Parts) Line($"  {p.Origin,-10} {p.Name,-24} {p.Detail}");
         Line($"\nCHECKS");
         foreach (var c in decision.Checks) Line($"  {c.Result,-8} {c.Name,-34} {c.Detail}");
         Line($"\nWHAT THE APP READ FROM THE SOURCES");

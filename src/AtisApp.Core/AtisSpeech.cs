@@ -34,7 +34,9 @@ public static class AtisSpeech
         {"THSD","thousand"},{"LGT","light"},{"LGTS","lights"},{"CL","centerline"},{"CNTRLN","centerline"},{"RPRTD","reported"},{"RPTD","reported"},
         {"TPNDR","transponder"},{"SHRT","short"},{"HLDSHRT","hold short"},{"HDSRT","hold short"},{"RQRD","required"},{"RLS","release"},
         {"TRSN","transition"},{"TRM","terminal"},{"STD","standard"},{"SQK","squawk"},{"SPD","speed"},{"RGT","right"},{"RBCK","readback"},
-        {"PCT","percent"},{"NMRS","numerous"},{"DPNDNT","dependent"},{"CNVGG","converging"},{"CTL","control"},{"SIMULAPP","simultaneous approaches"}
+        {"PCT","percent"},{"ACK","acknowledge"},{"RCPT","receipt"},{"COND","condition"},{"RWYCC","runway condition code"},{"WS","wind shear"},{"TURB","turbulence"},
+        {"SIGWX","significant weather"},{"WND","wind"},{"MNM","minimum"},{"MAX","maximum"},{"CLD","clouds"},{"DEG","degrees"},{"KT","knots"},{"VRB","variable"},
+        {"GLS","g l s"},{"NDB","n d b"},{"REP","report"},{"INFORM","inform"},{"RUZYNE","roozinyeh"},{"NMRS","numerous"},{"DPNDNT","dependent"},{"CNVGG","converging"},{"CTL","control"},{"SIMULAPP","simultaneous approaches"}
     };
 
     static readonly Dictionary<string, string> Phenomena = new Dictionary<string, string>
@@ -73,7 +75,7 @@ public static class AtisSpeech
     {
         {"BR","mist"},{"FG","fog"},{"HZ","haze"},{"RA","rain"},{"SN","snow"},{"DZ","drizzle"},{"TS","thunderstorm"},{"TSRA","thunderstorm, rain"},
         {"SHRA","rain showers"},{"SHSN","snow showers"},{"FZRA","freezing rain"},{"FZFG","freezing fog"},{"FU","smoke"},{"PL","ice pellets"},
-        {"GR","hail"},{"UP","unknown precipitation"},{"RASN","rain and snow"},{"VCSH","showers in the vicinity"},{"BCFG","fog patches"},{"MIFG","shallow fog"}
+        {"GR","hail"},{"RASN","rain and snow"},{"VCSH","showers in the vicinity"},{"BCFG","fog patches"},{"MIFG","shallow fog"}
     };
 
     /// <param name="airport">Spoken airport name, e.g. "Kennedy airport".</param>
@@ -94,7 +96,7 @@ public static class AtisSpeech
         t = Regex.Replace(t, @"\bVIS (\d{1,4})M\b", m => "visibility " + Amount(m.Groups[1].Value) + " meters, ");
         t = Regex.Replace(t, @"\bRVR RWY (\d{2})([LRC]?) (MORE THAN |LESS THAN )?(\d+)(M|FT)\b", m => "runway visual range, runway " + Say(m.Groups[1].Value) +
             (m.Groups[2].Length > 0 ? Side(m.Groups[2].Value) : "") + ", " + m.Groups[3].Value.ToLowerInvariant() + Amount(m.Groups[4].Value) + (m.Groups[5].Value == "M" ? " meters, " : " feet, "));
-        t = Regex.Replace(t, @"(?<!\S)9999(?!\S)(?! ?(?:FT|FEET))", "visibility one zero kilometers or more, ");
+        t = Regex.Replace(t, @"(?<!\S)9999(?=[ .])(?! ?(?:FT|FEET))", "visibility one zero kilometers or more, ");
         t = Regex.Replace(t, @"(?<!\S)M?(?:(\d{1,2}) )?(\d{1,2})(?:/(\d{1,2}))?SM\b", Visibility);
         t = Clouds(t);
         t = Regex.Replace(t, @"(?<!\S)([-+]?)([A-Z]{2,10})(?!\S)", m =>
@@ -109,10 +111,17 @@ public static class AtisSpeech
         t = Regex.Replace(t, @"\bA(\d{4})\b", m => "altimeter " + Say(m.Groups[1].Value) + ". ");
         t = Regex.Replace(t, @"\bQ(\d{4})\b", m => "q n h " + Say(m.Groups[1].Value) + ". ");
 
+        t = Regex.Replace(t, @"\bBTN (\d{3}) AND (\d{3}) DEG\b", m => "BTN " + Say(m.Groups[1].Value) + " AND " + Say(m.Groups[2].Value) + " DEG");
+        t = Regex.Replace(t, @"\b(MAX|MNM) (\d{1,2})\b", m => m.Groups[1].Value + " " + Say(m.Groups[2].Value));
+        t = Regex.Replace(t, @"\b(\d{3}) DEG (\d{1,2}) KT\b", m => Say(m.Groups[1].Value) + " DEG " + Say(m.Groups[2].Value) + " KT");
+        t = Regex.Replace(t, @"\b(TRL|TL|TRANSITION LEVEL|TIME|AT|FL) ?(?:FL)?(\d{2,4})\b", m => m.Groups[1].Value + " " + Say(m.Groups[2].Value));
+        t = Regex.Replace(t, @"\b(\d)(?:[,/ ]+(\d)){2}\b", m => Say(Regex.Replace(m.Value, @"\D", "")));   // runway condition 5,5,5
+
         // Runways: 13L, 4R/22L, "34R, 35L"
         t = Regex.Replace(t, @"\b(RWYS?|RYS?|RUNWAYS?)(\d)", "$1 $2");
         t = Regex.Replace(t, @"\b(0?[1-9]|[12]\d|3[0-6])([LRC])\b", m => Say(m.Groups[1].Value) + Side(m.Groups[2].Value));
         t = Regex.Replace(t, @"\b(RWYS?|RYS?|RUNWAYS?|IN USE|ILS|DEP|AND) (\d{1,2})\b(?! ?(?:FT|FEET|MILE|NM))", m => m.Groups[1].Value + " " + Say(m.Groups[2].Value));
+        t = Regex.Replace(t, @"(?<=(?:RWYS?|RUNWAYS?|IN USE) [a-z ]+) (\d{2})\b(?=[ .,])", m => " AND " + Say(m.Groups[1].Value));   // "RWY 25L 18"
         // Taxiways: R10, SC
         t = Regex.Replace(t, @"\b(TWYS?|TAXIWAYS?) ([A-Z]{1,2})(\d{0,2})\b(?<! ON| OF| TO| IS| AT)", m =>
             m.Groups[1].Value + " " + Phonetic(m.Groups[2].Value) + (m.Groups[3].Length > 0 ? " " + Say(m.Groups[3].Value) : ""));

@@ -8,13 +8,16 @@ public partial class AtisGenerator
 {
     readonly Dictionary<string, (DateTime MetarTime, char Letter)> letters = [];
 
-    public string Write(Metar metar, RunwayChoice runway)
+    /// <param name="approach">"ILS" and similar, null when it is not known.</param>
+    public string Write(Metar metar, RunwayChoice runway, string? approach = null)
     {
         char letter = NextLetter(metar);
         string runways = string.Join(" AND ", runway.Runways);
-        string runwayText = runway.Basis switch { RunwayBasis.Traffic => $"LANDING RWY {runways}. ", RunwayBasis.Wind => $"EXPECT RWY {runways}. ", _ => "" };
+        string runwayText = runway.Basis == RunwayBasis.None ? "" : $"RWY IN USE {runways}. {(approach != null ? approach + " APCH. " : "")}";
         return $"{metar.Icao} ATIS INFO {letter} {metar.Time:HHmm}Z. {runwayText}{Weather(metar.Text)}. ADVS YOU HAVE INFO {letter}.";
     }
+
+    public static char LetterIn(string text) => text.Split(" INFO ")[1][0];
 
     // The letter moves by one with every new METAR
     char NextLetter(Metar metar)

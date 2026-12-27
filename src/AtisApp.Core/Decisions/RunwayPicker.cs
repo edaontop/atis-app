@@ -1,17 +1,22 @@
 using System.Text.RegularExpressions;
 using AtisApp.Core.Airports;
+using AtisApp.Core.Sources;
 
 namespace AtisApp.Core.Decisions;
 
-public enum RunwayBasis { None, Traffic, Wind }
+public enum RunwayBasis { None, Traffic, EarlierAtis, Wind }
 
-public record RunwayChoice(IReadOnlyList<string> Runways, RunwayBasis Basis, string Reason);
+public record RunwayChoice(IReadOnlyList<string> Runways, RunwayBasis Basis, string Reason)
+{
+    /// <summary>At least two aircraft were seen landing there. Anything else is an estimate.</summary>
+    public bool Seen { get; init; }
+}
 
 public static partial class RunwayPicker
 {
     const double CalmKnots = 3;
 
-    public static RunwayChoice Pick(Airport airport, IReadOnlyDictionary<string, int> landings, Wind? wind)
+    public static RunwayChoice Pick(Airport airport, IReadOnlyDictionary<string, int> landings, Wind? wind, RealAtis? earlier = null)
     {
         int total = landings.Values.Sum();
         if (total >= 2)
@@ -21,16 +26,27 @@ public static partial class RunwayPicker
             if (used.Count == 0) used = landings.ToList();
             var headings = used.Select(u => Heading(airport, u.Key)).ToList();
             if (used.All(u => u.Value >= 2) || headings.All(h => Angle(h, headings[0]) < 10))
-                return new(used.OrderByDescending(u => u.Value).Select(u => u.Key).ToList(), RunwayBasis.Traffic, $"{total} aircraft in 30 minutes");
+                return new(used.OrderByDescending(u => u.Value).Select(u => u.Key).ToList(), RunwayBasis.Traffic, $"{total} aircraft in 30 minutes") { Seen = true };
         }
         if (total == 1 && (wind?.Direction is not { } d || wind.Knots < CalmKnots || Angle(d, Heading(airport, landings.Keys.First())) <= 90))
             return new([landings.Keys.First()], RunwayBasis.Traffic, "1 aircraft, and it agrees with the wind");
+
+        // Runways stay in use for hours, so an ATIS that is too old to play is still a better hint than the wind
+        if (earlier != null)
+        {
+            var named = FindInText(earlier.Text).SelectMany(n => airport.Runways.Where(r => Matches(n, r.Name))).DistinctBy(r => r.Name).ToList();
+            bool againstWind = wind is { Direction: { } w, Knots: > 5 } && named.Any(r => Angle(w, r.TrueHeading) > 90);
+            if (named.Count > 0 && !againstWind) return new(named.Select(r => r.Name).ToList(), RunwayBasis.EarlierAtis, $"the real ATIS of {earlier.Time:HH:mm}Z");
+        }
 
         if (wind?.Direction is not { } direction || wind.Knots < CalmKnots || airport.Runways.Count == 0)
             return new([], RunwayBasis.None, "no aircraft and no clear wind");
         // Airliners do not use the short runways, however good the wind
         double longest = airport.Runways.Max(r => r.LengthFeet);
-        var best = airport.Runways.Where(r => r.LengthFeet >= longest * 0.7)
+        var candidates = airport.Runways.Where(r => r.LengthFeet >= longest * 0.7).ToList();
+        // A runway without an ILS next to ones that have it is often for departures only, like 18 in Frankfurt
+        var withIls = candidates.Where(r => r.HasIls && Angle(direction, r.TrueHeading) <= 90).ToList();
+        var best = (withIls.Count > 0 ? withIls : candidates)
             .OrderBy(r => Math.Round(Angle(direction, r.TrueHeading) / 10)).ThenByDescending(r => r.LengthFeet).First();
         return new([best.Name], RunwayBasis.Wind, $"wind {direction:000} at {wind.Knots:F0} knots");
     }
@@ -46,6 +62,9 @@ public static partial class RunwayPicker
                 if (int.Parse(m.Groups[1].Value) is >= 1 and <= 36 && !result.Contains(m.Value)) result.Add(m.Value);
         return result;
     }
+
+    /// <summary>"ILS", "RNP"... as named in ATIS text, or null.</summary>
+    public static string? FindApproach(string text) => ApproachType().Match(text) is { Success: true } m ? m.Groups[1].Value.Replace("VIS", "VISUAL").Replace("UALUAL", "UAL") : null;
 
     /// <summary>"4R" and "04R" are the same. A name without a letter, as in "runways 24 and 25", covers all its parallels.</summary>
     public static bool Matches(string mentioned, string runway)
@@ -64,8 +83,10 @@ public static partial class RunwayPicker
     [GeneratedRegex(@"\b(\d) ?(\d) (LEFT|RIGHT|CENTER)\b")]
     private static partial Regex SpelledRunway();
     // "RWY 13L", "RWYS 24 AND 25", "ILS 8L, 9R"
-    [GeneratedRegex(@"\b(?:RWYS?|RYS?|RUNWAYS?|ILS|VA) ?((?:\d{1,2}[LRC]?\b(?!\.\d)(?:\s*(?:,|/|AND|OR|&)\s*(?=\d{1,2}[LRC]?\b))?)+)")]
+    [GeneratedRegex(@"\b(?:RWYS?|RYS?|RUNWAYS?|ILS|VA) ?(?:IN USE:? ?)?((?:\d{1,2}[LRC]?\b(?!\.\d)(?:\s*(?:,|/|AND|OR|&|)\s*(?=\d{1,2}[LRC]?\b))?)+)")]
     private static partial Regex RunwayList();
+    [GeneratedRegex(@"\b(ILS|RNP|RNAV|GLS|LOC|VOR|NDB|VISUAL|VIS)\b[ A-Z/]{0,12}?\b(?:APCHS?|APPROACH(?:ES)?|APP)\b")]
+    private static partial Regex ApproachType();
     [GeneratedRegex(@"(\d{1,2})[LRC]?")]
     private static partial Regex RunwayName();
 }

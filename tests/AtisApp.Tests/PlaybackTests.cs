@@ -96,7 +96,7 @@ public class PlaybackTests
     {
         await Update(NearPrague, now);
         Assert.Equal("LKPR", session.Status.Airport!.Icao);
-        Assert.Contains("runway two four", Assert.Single(output.Played));
+        Assert.Contains("Runway in use two four", Assert.Single(output.Played));
         Assert.StartsWith("Roozinyeh", output.Played[0]);
         Assert.Equal((1, 0.7), (output.Signal, output.Volume));
         Assert.Contains(session.Status.Answers, a => a.Url == "https://aviationweather.gov/api/data/metar?ids=LKPR");
@@ -155,6 +155,17 @@ public class PlaybackTests
         Assert.True(output.Playing);
     }
 
+    [Fact]
+    public async Task Airport_without_atis_frequency_works_by_code()
+    {
+        var airport = new Airport("LKPR", "Prague", 50.1, 14.26, 1200, [], []);
+        session.Update(NearPrague with { Mhz = 0 }, now, airport);
+        await session.Refreshing;
+        Assert.Single(output.Played);
+        session.Update(NearPrague with { Mhz = 0, Lat = 40 }, now, airport);
+        Assert.False(output.Playing);
+    }
+
     [Theory]
     [InlineData("D-ATIS ARR", AtisKind.Arrival)]
     [InlineData("ATIS DEP", AtisKind.Departure)]
@@ -196,7 +207,7 @@ public class ScenarioTests
         var s = TestScenario.All[index];
         var (_, d) = await Decide(s, network);
         Assert.Equal(s.Outcome, d.Outcome);
-        if (s.Outcome == Outcome.Generated) Assert.Equal(!s.Expected.StartsWith("Leave the runway out"), d.Text.Contains("RWY 09"));
+        if (s.Outcome == Outcome.Generated) Assert.Equal(!s.Expected.StartsWith("Leave the runway out"), d.Text.Contains("RWY IN USE 09."));
     }
 
     [Fact]

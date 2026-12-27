@@ -4,14 +4,40 @@ using AtisApp.Core.Sources;
 namespace AtisApp.Core.Decisions;
 
 public enum Outcome { Silent, Real, Generated }
-public enum CheckResult { Passed, Failed, Unknown }
+public enum CheckResult
+{
+    Passed, Failed, Unknown,
+    /// <summary>Somebody is online on the network. Not an error, but it changes what the app does.</summary>
+    Online
+}
+
+public enum Origin
+{
+    /// <summary>Taken from the real-world ATIS.</summary>
+    Real,
+    /// <summary>Written by the app from facts: an official report, or aircraft seen landing.</summary>
+    Verified,
+    /// <summary>The app's best guess.</summary>
+    Estimated,
+    /// <summary>Made up, because an ATIS needs it.</summary>
+    Invented,
+    /// <summary>Left out, nobody knows.</summary>
+    Missing
+}
+
+/// <summary>Where one part of the ATIS comes from.</summary>
+public record Part(string Name, Origin Origin, string Detail);
 
 public record Check(string Name, CheckResult Result, string Detail);
 
 /// <param name="Reason">One sentence for the pilot.</param>
 /// <param name="Text">What to read, empty when silent.</param>
 /// <param name="Time">When the ATIS or the METAR behind it was issued.</param>
-public record AtisDecision(Outcome Outcome, string Reason, string Text, DateTime? Time, string Source, IReadOnlyList<Check> Checks);
+public record AtisDecision(Outcome Outcome, string Reason, string Text, DateTime? Time, string Source, IReadOnlyList<Check> Checks)
+{
+    /// <summary>What is real, verified, estimated or made up. Empty when silent.</summary>
+    public IReadOnlyList<Part> Parts { get; init; } = [];
+}
 
 public record DecisionOptions
 {
@@ -22,7 +48,7 @@ public record DecisionOptions
 /// <summary>Compares the sources and decides what the pilot hears. The rules are listed in PLAN.md.</summary>
 public class AtisDecider(LandingHistory history, AtisGenerator generator)
 {
-    static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(90);
+    static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(90), MaxHintAge = TimeSpan.FromHours(6);
 
     /// <param name="kind">Which ATIS the tuned frequency carries.</param>
     public AtisDecision Decide(AirportReport report, AtisKind kind, DecisionOptions options, DateTime now)
@@ -36,13 +62,13 @@ public class AtisDecider(LandingHistory history, AtisGenerator generator)
         AtisDecision Silent(string reason) => new(Outcome.Silent, reason, "", null, "", checks);
 
         var airport = report.Airport;
-        if (!airport.Frequencies.Any(f => f.Kind == BroadcastKind.Atis)) return Silent("This airport has no ATIS.");
         if (report.Landings != null) history.Add(airport.Icao, report.Landings, now);
         var landings = history.Count(airport.Icao, now);
 
         // 1. The network comes first
         bool networkAtis = report.Online?.Atis.Count > 0;
-        Add("No ATIS on the network", report.Online == null ? null : !networkAtis, networkAtis ? string.Join(", ", report.Online!.Atis.Select(a => a.Callsign)) : "");
+        if (networkAtis) checks.Add(new Check("ATIS on the network", CheckResult.Online, string.Join(", ", report.Online!.Atis.Select(a => a.Callsign))));
+        else Add("ATIS on the network", report.Online == null ? null : true, report.Online == null ? "could not ask" : "nobody");
         if (networkAtis && !options.PlayOverNetworkAtis) return Silent("A controller is broadcasting this ATIS on the network.");
         bool controllerDecides = !networkAtis && report.Online?.Controllers.Count > 0;
 
@@ -58,16 +84,33 @@ public class AtisDecider(LandingHistory history, AtisGenerator generator)
             ?? (kind == AtisKind.Combined ? report.RealAtis?.FirstOrDefault(a => a.Kind == AtisKind.Arrival) : null);
         if (real != null && CheckReal(real, metar, wind, airport, landings, now, Add))
         {
-            if (Add("No controller without ATIS", !controllerDecides, controllerDecides ? string.Join(", ", report.Online!.Controllers.Select(c => c.Callsign)) : ""))
-                return new(Outcome.Real, "Real-world ATIS, all checks passed." + network, real.Text, real.Time, real.Source, checks);
+            if (!controllerDecides)
+                return new(Outcome.Real, "Real-world ATIS, all checks passed." + network, real.Text, real.Time, real.Source, checks)
+                {
+                    Parts = [new("Whole text", Origin.Real, $"real-world ATIS of {real.Time:HH:mm}Z from {real.Source}")]
+                };
         }
 
+        if (controllerDecides) checks.Add(new Check("Controller without an ATIS", CheckResult.Online, string.Join(", ", report.Online!.Controllers.Select(c => c.Callsign))));
+
         // 4. Otherwise write one
+        // Too old to play, but the runway and the approach have probably not changed since
+        var earlier = real != null && real.Kind != AtisKind.Departure && now - real.Time is { } age && age > MaxAge && age <= MaxHintAge ? real : null;
         var runway = controllerDecides
             ? new RunwayChoice([], RunwayBasis.None, "a controller is online and will assign it")
-            : RunwayPicker.Pick(airport, landings, wind);
+            : RunwayPicker.Pick(airport, landings, wind, earlier);
         string runwayText = runway.Basis == RunwayBasis.None ? $"Runway left out: {runway.Reason}." : $"Runway {string.Join(", ", runway.Runways)} from {runway.Reason}.";
-        return new(Outcome.Generated, $"Made from the METAR. {runwayText}{network}", generator.Write(metar, runway), metar.Time, metar.Source, checks);
+        bool ils = runway.Runways.Count > 0 && runway.Runways.All(name => airport.Runways.Any(r => r.Name == name && r.HasIls));
+        bool sameRunway = earlier != null && runway.Runways.Count > 0 && RunwayPicker.FindInText(earlier.Text) is var old && runway.Runways.All(r => old.Any(o => RunwayPicker.Matches(o, r)));
+        string? approach = sameRunway && RunwayPicker.FindApproach(earlier!.Text) is { } known ? known : ils ? "ILS" : null;
+        string text = generator.Write(metar, runway, approach);
+        var parts = new List<Part> { new("Weather", Origin.Verified, $"official METAR of {metar.Time:HH:mm}Z") };
+        parts.Add(runway.Basis == RunwayBasis.None ? new("Runway", Origin.Missing, runway.Reason)
+            : new("Runway " + string.Join(", ", runway.Runways), runway.Seen ? Origin.Verified : Origin.Estimated, (runway.Seen ? "" : "from ") + runway.Reason));
+        if (approach != null) parts.Add(new(approach + " approach", Origin.Estimated, sameRunway && RunwayPicker.FindApproach(earlier!.Text) != null ? $"from the real ATIS of {earlier.Time:HH:mm}Z" : "the runway has an ILS, but the approach in use is not known"));
+        else if (runway.Basis != RunwayBasis.None) parts.Add(new("Approach type", Origin.Missing, "no ILS is known for this runway"));
+        parts.Add(new("Letter " + AtisGenerator.LetterIn(text), Origin.Invented, "the real one is not known"));
+        return new(Outcome.Generated, $"Made from the METAR. {runwayText}{network}", text, metar.Time, metar.Source, checks) { Parts = parts };
     }
 
     static bool CheckReal(RealAtis atis, Metar metar, Wind? metarWind, Airport airport, IReadOnlyDictionary<string, int> landings, DateTime now, Func<string, bool?, string, bool> add)

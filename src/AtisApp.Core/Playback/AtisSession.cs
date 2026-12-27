@@ -49,9 +49,10 @@ public class AtisSession(AirportDatabase database, AirportReporter reporter, Ati
     /// <summary>The work started by the last update, for tests.</summary>
     public Task Refreshing => refresh;
 
-    public void Update(RadioState? radio, DateTime now)
+    /// <param name="chosen">Airport picked by its code, for airports without a known ATIS frequency. Used when no frequency is tuned (0).</param>
+    public void Update(RadioState? radio, DateTime now, Airport? chosen = null)
     {
-        var found = radio == null ? null : database.FindByFrequency(radio.Mhz, radio.Lat, radio.Lon, radio.AltitudeFeet);
+        var found = radio == null ? null : radio.Mhz == 0 ? InRange(chosen, radio) : database.FindByFrequency(radio.Mhz, radio.Lat, radio.Lon, radio.AltitudeFeet);
         if (found != airport || found != null && !AirportDatabase.SameChannel(radio!.Mhz, tunedMhz))
         {
             Reset();
@@ -71,6 +72,9 @@ public class AtisSession(AirportDatabase database, AirportReporter reporter, Ati
             refresh = RefreshAsync(airport, Kind(airport, tunedMhz), now, cancel.Token);
         }
     }
+
+    static Airport? InRange(Airport? a, RadioState radio) =>
+        a != null && RadioRange.Signal(RadioRange.DistanceNm(radio.Lat, radio.Lon, a.Lat, a.Lon), radio.AltitudeFeet - a.ElevationFeet) > 0 ? a : null;
 
     async Task RefreshAsync(Airport a, AtisKind kind, DateTime now, CancellationToken token)
     {
@@ -111,7 +115,7 @@ public class AtisSession(AirportDatabase database, AirportReporter reporter, Ati
     /// <summary>Large airports broadcast arrivals and departures on different frequencies.</summary>
     public static AtisKind Kind(Airport airport, double mhz)
     {
-        string d = airport.Frequencies.First(f => f.Kind == BroadcastKind.Atis && AirportDatabase.SameChannel(f.Mhz, mhz)).Description.ToUpperInvariant();
+        string d = (airport.Frequencies.FirstOrDefault(f => f.Kind == BroadcastKind.Atis && AirportDatabase.SameChannel(f.Mhz, mhz))?.Description ?? "").ToUpperInvariant();
         bool arrival = d.Contains("ARR"), departure = d.Contains("DEP");
         return arrival == departure ? AtisKind.Combined : arrival ? AtisKind.Arrival : AtisKind.Departure;
     }

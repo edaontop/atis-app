@@ -22,4 +22,8 @@
     <ProjectReference Include="..\..\src\AtisApp.Core\AtisApp.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="atis-guru.html" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
