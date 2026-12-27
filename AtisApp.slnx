@@ -7,6 +7,7 @@
     <Project Path="tests/AtisApp.Tests/AtisApp.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">
+    <Project Path="tools/AirportInfo/AirportInfo.csproj" />
     <Project Path="tools/VoiceDemo/VoiceDemo.csproj" />
   </Folder>
 </Solution>

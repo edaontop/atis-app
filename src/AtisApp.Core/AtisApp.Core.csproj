@@ -6,4 +6,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Airports\atis-frequencies.csv" LogicalName="atis-frequencies.csv" />
+  </ItemGroup>
+
 </Project>

@@ -75,10 +75,10 @@ Každý krok končí něčím, co jde vyzkoušet. Další začne, až předchoz�
 Hotovo, když se otevře prázdné okno a testy projdou.
 
 ### 3. Data
-- [ ] databáze letišť, frekvencí a drah z OurAirports + soubor s ručními opravami (u JFK frekvence chybí)
-- [ ] VATSIM, METAR (2 zdroje), atis.info, adsb.lol
+- [x] databáze letišť, frekvencí a drah z OurAirports + soubor s ručními opravami (u JFK frekvence chybí)
+- [x] VATSIM, METAR (2 zdroje), atis.info, adsb.lol
 - [ ] atis.guru připravit, ale vypnout do svolení
-- [ ] ukládat odpovědi na 5 minut, výpadek jednoho zdroje nesmí shodit appku
+- [x] ukládat odpovědi na 5 minut, výpadek jednoho zdroje nesmí shodit appku
 
 Hotovo, když appka pro zadané letiště vypíše všechno, co o něm ví.
 
