@@ -100,6 +100,15 @@ public class AirportDatabase
             Add(ends, row("airport_ident"), new RunwayEnd(row("he_ident"), lat2, lon2, (heading + 180) % 360, length));
         }
 
+        // The ILS list is old and runways get renumbered as magnetic north moves: 28 in Brno is 27 today
+        bool HasIls(string icao, string runway, List<RunwayEnd> all)
+        {
+            if (ils.Contains((icao, runway))) return true;
+            if (runway.Length < 2 || !int.TryParse(runway[..2], out int number)) return false;
+            string side = runway[2..];
+            return new[] { (number + 34) % 36 + 1, number % 36 + 1 }.Select(n => n.ToString("00") + side).Any(n => ils.Contains((icao, n)) && all.All(e => e.Name != n));
+        }
+
         var result = new Dictionary<string, Airport>();
         foreach (var row in Csv.Read(airports))
         {
@@ -113,7 +122,7 @@ public class AirportDatabase
                     if (!all.Any(x => SameChannel(x.Mhz, item.Mhz))) all.Add(item);
             // The community data are older, so they only fill gaps
             if (!all.Any(x => x.Kind == BroadcastKind.Atis)) all.AddRange(more.GetValueOrDefault(icao) ?? []);
-            var runwayEnds = (ends.GetValueOrDefault(ident) ?? []).Select(e => e with { HasIls = ils.Contains((icao, e.Name)) }).ToList();
+            var runwayEnds = (ends.GetValueOrDefault(ident) ?? []).Select(e => e with { HasIls = HasIls(icao, e.Name, ends[ident]) }).ToList();
             result[icao] = new Airport(icao, row("name"), lat, lon, Number(row("elevation_ft")) ?? 0, all, runwayEnds);
         }
         return new AirportDatabase(result);

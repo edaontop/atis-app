@@ -28,5 +28,13 @@ public class AtisGuruTests(ITestOutputHelper output)
         Assert.DoesNotMatch(@"\d", AtisSpeech.ToSpeech(a.Text, "test"));
     }
 
+    [Theory]
+    [InlineData("LDG RWY 34L DEP RWY 05/34R DEP FREQ 126.0", "departure runway zero five and runway three four right departure frequency")]
+    [InlineData("MAIN LANDING RWY 18 R. T 09 DP 08", "runway one eight right. Temperature niner, dew point eight")]
+    [InlineData("SFC WIND 080 DEG, 6 KT. VIS CAVOK. T 18. DP 7. QNH 1021", "wind zero eight zero at six. Cav okay. Temperature one eight, dew point seven. Q n h one zero two one")]
+    [InlineData("WIND 310/09KT VISIBILITY 0800M", "wind three one zero at niner, visibility eight zero zero meters")]
+    public void Other_layouts_are_read_correctly(string text, string expected)
+        => Assert.Contains(expected, AtisSpeech.ToSpeech(AtisGuru.Clean(text), "test"), StringComparison.OrdinalIgnoreCase);
+
     [Fact] public void Page_without_atis_is_empty() => Assert.Empty(AtisGuru.Parse("<h1>D-ATIS for LKTB</h1><p><em>No ATIS available...</em></p>", "LKTB"));
 }

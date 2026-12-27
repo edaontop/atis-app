@@ -36,7 +36,8 @@ public static class AtisSpeech
         {"TRSN","transition"},{"TRM","terminal"},{"STD","standard"},{"SQK","squawk"},{"SPD","speed"},{"RGT","right"},{"RBCK","readback"},
         {"PCT","percent"},{"ACK","acknowledge"},{"RCPT","receipt"},{"COND","condition"},{"RWYCC","runway condition code"},{"WS","wind shear"},{"TURB","turbulence"},
         {"SIGWX","significant weather"},{"WND","wind"},{"MNM","minimum"},{"MAX","maximum"},{"CLD","clouds"},{"DEG","degrees"},{"KT","knots"},{"VRB","variable"},
-        {"GLS","g l s"},{"NDB","n d b"},{"REP","report"},{"INFORM","inform"},{"RUZYNE","roozinyeh"},{"NMRS","numerous"},{"DPNDNT","dependent"},{"CNVGG","converging"},{"CTL","control"},{"SIMULAPP","simultaneous approaches"}
+        {"GLS","g l s"},{"NDB","n d b"},{"REP","report"},{"INFORM","inform"},{"RUZYNE","roozinyeh"},
+        {"VISL","visual"},{"ARRL","arrival"},{"PRI","primary"},{"SRY","secondary"},{"HLDG","holding"},{"FST","first"},{"VFR","v f r"},{"IFR","i f r"},{"UTC","u t c"},{"CLR","clearance"},{"SFC","surface"},{"NMRS","numerous"},{"DPNDNT","dependent"},{"CNVGG","converging"},{"CTL","control"},{"SIMULAPP","simultaneous approaches"}
     };
 
     static readonly Dictionary<string, string> Phenomena = new Dictionary<string, string>
@@ -93,6 +94,7 @@ public static class AtisSpeech
         t = Regex.Replace(t, @"\b(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?(?:KT|(MPS))\b(?: (\d{3})V(\d{3})\b)?", Wind);
         t = Regex.Replace(t, @"\bCAVOK\b", "cav okay, ");
         t = Regex.Replace(t, @"\bVIS 10KM\b", "visibility one zero kilometers or more, ");
+        t = Regex.Replace(t, @"\bVIS (\d{1,2})KM\b", m => "visibility " + Say(m.Groups[1].Value) + " kilometers, ");
         t = Regex.Replace(t, @"\bVIS (\d{1,4})M\b", m => "visibility " + Amount(m.Groups[1].Value) + " meters, ");
         t = Regex.Replace(t, @"\bRVR RWY (\d{2})([LRC]?) (MORE THAN |LESS THAN )?(\d+)(M|FT)\b", m => "runway visual range, runway " + Say(m.Groups[1].Value) +
             (m.Groups[2].Length > 0 ? Side(m.Groups[2].Value) : "") + ", " + m.Groups[3].Value.ToLowerInvariant() + Amount(m.Groups[4].Value) + (m.Groups[5].Value == "M" ? " meters, " : " feet, "));
@@ -106,7 +108,7 @@ public static class AtisSpeech
             else Weather.TryGetValue(m.Groups[2].Value, out w);
             return w == null ? m.Value : w + ", ";
         });
-        t = Regex.Replace(t, @"(?<!\S)(M?\d{2})/(M?\d{2})(?!\d)", m =>
+        t = Regex.Replace(t, @"(?<!\S)(?<!\b(?:RWYS?|RYS?|RUNWAYS?) )(M?\d{2})/(M?\d{2})(?![\dLRC])", m =>
             "temperature " + Temperature(m.Groups[1].Value) + ", dew point " + Temperature(m.Groups[2].Value) + ", ");
         t = Regex.Replace(t, @"\bA(\d{4})\b", m => "altimeter " + Say(m.Groups[1].Value) + ". ");
         t = Regex.Replace(t, @"\bQ(\d{4})\b", m => "q n h " + Say(m.Groups[1].Value) + ". ");
@@ -116,6 +118,9 @@ public static class AtisSpeech
         t = Regex.Replace(t, @"\b(\d{3}) DEG (\d{1,2}) KT\b", m => Say(m.Groups[1].Value) + " DEG " + Say(m.Groups[2].Value) + " KT");
         t = Regex.Replace(t, @"\b(TRL|TL|TRANSITION LEVEL|TIME|AT|FL) ?(?:FL)?(\d{2,4})\b", m => m.Groups[1].Value + " " + Say(m.Groups[2].Value));
         t = Regex.Replace(t, @"\b(\d)(?:[,/ ]+(\d)){2}\b", m => Say(Regex.Replace(m.Value, @"\D", "")));   // runway condition 5,5,5
+
+        t = Regex.Replace(t, @"\b(RWYS?|RYS?|RUNWAYS?) (\d{2})/(\d{2})(?=[LRC]?\b)", "$1 $2 AND RWY $3");
+        t = Regex.Replace(t, @"(\d)%", "$1 percent");
 
         // Runways: 13L, 4R/22L, "34R, 35L"
         t = Regex.Replace(t, @"\b(RWYS?|RYS?|RUNWAYS?)(\d)", "$1 $2");

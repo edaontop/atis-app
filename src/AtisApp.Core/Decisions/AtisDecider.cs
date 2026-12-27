@@ -85,7 +85,7 @@ public class AtisDecider(LandingHistory history, AtisGenerator generator)
         if (real != null && CheckReal(real, metar, wind, airport, landings, now, Add))
         {
             if (!controllerDecides)
-                return new(Outcome.Real, "Real-world ATIS, all checks passed." + network, real.Text, real.Time, real.Source, checks)
+                return new(Outcome.Real, (checks.Any(c => c.Result == CheckResult.Unknown) ? "Real-world ATIS, nothing speaks against it." : "Real-world ATIS, all checks passed.") + network, real.Text, real.Time, real.Source, checks)
                 {
                     Parts = [new("Whole text", Origin.Real, $"real-world ATIS of {real.Time:HH:mm}Z from {real.Source}")]
                 };
@@ -123,9 +123,12 @@ public class AtisDecider(LandingHistory history, AtisGenerator generator)
             windAgrees = Math.Abs(wind.Knots - metarWind.Knots) <= 7 &&
                 !(wind is { Direction: { } a, Knots: >= 6 } && metarWind is { Direction: { } b, Knots: >= 6 } && RunwayPicker.Angle(a, b) > 40);
         ok &= add("Wind agrees with the METAR", windAgrees, $"{Show(wind)} / {Show(metarWind)}");
+        // Text that cannot be compared with the weather at all is not trusted
 
         double? p1 = WeatherValues.FindPressure(atis.Text), p2 = WeatherValues.FindPressure(metar.Text);
         ok &= add("Pressure agrees with the METAR", p1 == null || p2 == null ? null : Math.Abs(p1.Value - p2.Value) <= 2, $"{p1:F0} / {p2:F0} hPa");
+
+        if (windAgrees == null && (p1 == null || p2 == null)) ok &= add("Weather can be compared", false, "no wind or pressure found in the text");
 
         var mentioned = RunwayPicker.FindInText(atis.Text);
         var missing = mentioned.Where(m => !airport.Runways.Any(r => RunwayPicker.Matches(m, r.Name))).ToList();

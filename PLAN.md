@@ -7,7 +7,7 @@ Zdarma, open source, Windows, bez vlastního serveru. Nejdřív MSFS + VATSIM, p
 
 1. Z MSFS (SimConnect) přečte naladěnou frekvenci, hlasitost rádia a polohu letadla.
 2. Zjistí letiště a typ stanice. MSFS to ví sám (`COM ACTIVE FREQ TYPE` a `COM ACTIVE FREQ IDENT`), jinak podle frekvence a polohy.
-   Hraje jen na letištích, která mají frekvenci ATIS a zároveň aktuální METAR. Jinak ticho (i u AWOS/ASOS).
+   Letiště bez známé frekvence ATIS jde zvolit kódem. Bez aktuálního METARu je ticho.
 3. Stáhne všechny zdroje pro to letiště, zhruba jednou za 5 minut.
 4. Porovná je a rozhodne (níže).
 5. Text převede na řeč, přidá rádiový efekt a opakuje, dokud pilot nepřeladí.
@@ -26,22 +26,19 @@ Názvy letišť se čtou tak, jak se používají na rádiu (LKPR = Ruzyně, ne 
 |---|---|
 | VATSIM / IVAO data feed | je online ATIS nebo řídící? (IVAO nejvýš jednou za 15 s) |
 | atis.info | reálný ATIS, USA |
-| atis.guru | reálný ATIS, Evropa (až po svolení) |
+| atis.guru | reálný ATIS, celý svět; svolení potvrzeno 28. 12. 2026. Jen naladěné letiště a nejvýš jednou za 10 minut |
 | aviationweather.gov (americká meteorologická služba, celý svět) a metar.vatsim.net | METAR, použije se novější |
 | adsb.lol | letadla v ose dráhy (ODbL, uvést zdroj) |
 | simulátor sám | frekvence všech letišť, které simulátor zná |
 | OurAirports, FAA (USA) | frekvence, dráhy; záloha a zkušební režim |
+| FlightGear (GPL, výtah v `data/flightgear`) | další frekvence ATIS a dráhy s ILS |
 | ŘLP ibs.rlp.cz | reálný ATIS LKPR, LKTB, LKMT, LKKV (programy blokuje, jen po dohodě) |
 
-## Pokrytí (změřeno 27. 12. 2026)
+## Pokrytí (změřeno 28. 12. 2026)
 
-| Letiště na světě | Celkem | S aktuálním METARem |
-|---|---|---|
-| s frekvencí ATIS | 1 391 | 1 230 |
-| jen s AWOS/ASOS | 2 060 | 1 776 |
-| bez známé frekvence | 44 493 | 1 587 |
+4 584 letišť na světě má aktuální METAR, appka pro ně umí ATIS vytvořit. Reálný ATIS je jen tam, kde si ho v posledních 90 minutách vyžádalo letadlo.
 
-Přeměření: `dotnet run --project tools/AirportInfo -- --coverage`
+Přeměření: `dotnet run --project tools/AirportInfo -- --audit`
 
 ## Přesnost dráhy (změřeno 27. 12. 2026 večer, 66 letišť v USA)
 
@@ -90,10 +87,13 @@ Bez aktuálního METARu se nehraje nic. Když se některá kontrola nedá uděla
 3. Jinak vygenerovat. Počasí jen z METARu, dráha v tomto pořadí:
    1. aspoň 2 letadla v ose dráhy
    2. 1 letadlo, pokud dráha sedí s větrem
-   3. odhad podle větru
-   4. bezvětří a žádná letadla: dráhu vynechat
+   3. dráha z reálného ATIS starého nejvýš 6 hodin, pokud není proti větru
+   4. odhad podle větru, přednost mají dráhy s ILS
+   5. bezvětří a žádná letadla: dráhu vynechat
+   Typ přiblížení: ze staršího reálného ATIS, jinak ILS, když ho dráha má, jinak vynechat.
 4. Není ani platný METAR: ticho a hláška v okně.
 
+U každé části okno píše původ: skutečné, ověřené, odhad, vymyšlené (písmeno), vynechané.
 Počasí se nikdy nevymýšlí. Okno vždy ukazuje zdroj, čas a výsledek kontrol.
 
 ## Stavba
@@ -116,7 +116,7 @@ Hotovo, když se otevře prázdné okno a testy projdou.
 - [x] VATSIM, METAR (2 zdroje), atis.info, adsb.lol
 - [x] malá letiště, AWOS/ASOS, úřední frekvence FAA
 - [x] síť IVAO
-- [ ] atis.guru připravit, ale vypnout do svolení
+- [x] atis.guru na vyžádání
 - [x] ukládat odpovědi na 5 minut, výpadek jednoho zdroje nesmí shodit appku
 
 Hotovo, když appka pro zadané letiště vypíše všechno, co o něm ví.
@@ -181,7 +181,8 @@ O ATIS si řekne pilot v letadle. Appka sama nic neposílá, jen odpoví.
 
 ## Známé chyby
 
-- Odhad podle větru nezná dráhy jen pro odlety. Ve Frankfurtu tak vybere 18, kde se nepřistává. Opravit seznamem výjimek.
+- Každá země píše ATIS jinak. Neobvyklé zkratky appka občas hláskuje nebo přečte doslova.
+- Seznam ILS je z roku 2013, některé dráhy v něm chybí (Lima 16R).
 
 ## Nejistoty
 
@@ -189,6 +190,5 @@ O ATIS si řekne pilot v letadle. Appka sama nic neposílá, jen odpoví.
 |---|---|
 | SimConnect.dll: není jasné, jestli se smí přibalit k appce | vyřešit před krokem 7: svolení, nebo knihovna, která DLL nepotřebuje |
 | ATIS simulátoru může hrát zároveň | vyzkoušet hned na začátku kroku 7 |
-| svolení od atis.guru | bez něj Evropa jen generovaně |
 | frekvence v OurAirports můžou být staré | ruční opravy, hlášení od uživatelů |
 | atis.info není oficiální a může přestat fungovat | generovaný ATIS jako záloha |

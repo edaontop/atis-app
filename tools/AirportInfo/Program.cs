@@ -46,7 +46,7 @@ foreach (string icao in args)
     foreach (var c in d.Checks) Console.WriteLine($"    {c.Result switch { CheckResult.Passed => "ok  ", CheckResult.Failed => "FAIL", CheckResult.Online => "ONLN", _ => "?   " }} {c.Name,-32} {c.Detail}");
     Console.WriteLine($"  => {d.Outcome.ToString().ToUpperInvariant()}: {d.Reason}");
     foreach (var p in d.Parts) Console.WriteLine($"     {p.Origin,-10} {p.Name}: {p.Detail}");
-    if (d.Text.Length > 0) Console.WriteLine($"     {d.Text}");
+    if (d.Text.Length > 0) Console.WriteLine($"     {d.Text}\n     SPOKEN: {AtisSpeech.ToSpeech(d.Text, SpokenNames.For(airport))}");
     foreach (string p in r.Problems) Console.WriteLine($"  PROBLEM         {p}");
     Console.WriteLine();
 }
