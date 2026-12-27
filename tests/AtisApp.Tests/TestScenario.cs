@@ -3,10 +3,10 @@ using System.Text.Json;
 using AtisApp.Core.Airports;
 using AtisApp.Core.Decisions;
 
-namespace AtisApp.Core.Playback;
+namespace AtisApp.Tests;
 
 /// <summary>Made-up answers of all sources for one airport, with the decision that is correct for them.</summary>
-/// <param name="Expected">What the app should do, for the person testing it.</param>
+/// <param name="Expected">What the app should do.</param>
 public record TestScenario(string Name, Outcome Outcome, string Expected)
 {
     int AtisAge { get; init; } = 10;

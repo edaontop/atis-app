@@ -16,10 +16,6 @@
                 <TextBlock x:Name="PanelTitle" Text="Radio" FontSize="18" FontWeight="SemiBold" />
                 <TextBlock x:Name="PanelNote" Text="Choose the airport yourself until the simulator connection is ready." Foreground="#5B6670" Margin="0,2,0,12" TextWrapping="Wrap" />
 
-                <StackPanel x:Name="DevData" Margin="0,0,0,10">
-                    <TextBlock Text="Data" />
-                    <ComboBox x:Name="ScenarioBox" Padding="6" SelectionChanged="ScenarioChanged" AutomationProperties.Name="Data" />
-                </StackPanel>
                 <TextBlock Text="Airport code" />
                 <TextBox x:Name="AirportBox" Text="KJFK" Padding="6" CharacterCasing="Upper" MaxLength="4" TextChanged="AirportChanged" AutomationProperties.Name="Airport code" />
                 <TextBlock Text="ATIS frequency" Margin="0,10,0,0" />
@@ -55,12 +51,6 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <StackPanel>
-                    <Border x:Name="ScenarioPanel" Background="#EEF2FB" CornerRadius="4" Padding="10,8" Margin="0,0,0,12" Visibility="Collapsed">
-                        <StackPanel>
-                            <TextBlock x:Name="ScenarioResult" FontWeight="SemiBold" />
-                            <TextBlock x:Name="ScenarioText" TextWrapping="Wrap" Margin="0,2,0,0" />
-                        </StackPanel>
-                    </Border>
                     <Border x:Name="Badge" CornerRadius="4" Padding="8,3" HorizontalAlignment="Left" Background="#5B6670">
                         <TextBlock x:Name="BadgeText" Foreground="White" FontWeight="SemiBold" />
                     </Border>

@@ -220,10 +220,10 @@ public class ScenarioTests
             var s = TestScenario.All[4];
             var (report, decision) = await Decide(s);
             var log = new DecisionLog(folder);
-            log.Add(report, decision, DateTime.UtcNow, s);
+            log.Add(report, decision, DateTime.UtcNow);
             log.Add(report, decision, DateTime.UtcNow);
             string text = File.ReadAllText(Assert.Single(Directory.GetFiles(folder)));
-            foreach (string part in new[] { "TEST, made up", "DATA      live", "GENERATED", "-> OK", "Failed   Aircraft land there", "TEST1", "https://atis.info/api/KTST", "https://api.adsb.lol/", "https://aviationweather.gov/", "LANDING RWY 27" })
+            foreach (string part in new[] { "GENERATED", "Failed   Aircraft land there", "TEST1", "https://atis.info/api/KTST", "https://api.adsb.lol/", "https://aviationweather.gov/", "LANDING RWY 27" })
                 Assert.Contains(part, text);
         }
         finally { Directory.Delete(folder, true); }

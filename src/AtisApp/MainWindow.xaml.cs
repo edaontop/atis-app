@@ -20,7 +20,7 @@ public partial class MainWindow : Window
 
     static readonly Brush Green = Brush("#1B7F4B"), Amber = Brush("#9A6200"), Red = Brush("#B3261E"), Gray = Brush("#5B6670");
 
-    /// <summary>Started with --dev: shows checks, test data and failures, and writes the log. Pilots get the simple window.</summary>
+    /// <summary>Started with --dev: shows the aircraft position, checks and failures, and writes the log. Pilots get the simple window.</summary>
     static readonly bool Developer = Environment.GetCommandLineArgs().Contains("--dev");
 
     readonly HttpClient http = WebSource.CreateClient();
@@ -34,7 +34,6 @@ public partial class MainWindow : Window
     bool on;
 
     static string DataFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AtisApp");
-    TestScenario? Scenario => ScenarioBox.SelectedItem as TestScenario;   // null = live data
 
     public MainWindow()
     {
@@ -42,16 +41,12 @@ public partial class MainWindow : Window
         if (Developer)
         {
             Title = "ATIS (developer)";
-            PanelTitle.Text = "Test aircraft";
-            PanelNote.Text = "Works without a flight simulator";
         }
         else
         {
-            foreach (var e in new UIElement[] { DevData, DevPosition, LogButton, ChecksTitle, ChecksPanel }) e.Visibility = Visibility.Collapsed;
+            foreach (var e in new UIElement[] { DevPosition, LogButton, ChecksTitle, ChecksPanel }) e.Visibility = Visibility.Collapsed;
             Height = 560;
         }
-        ScenarioBox.ItemsSource = new object[] { "Live, real data" }.Concat(TestScenario.All).ToList();
-        ScenarioBox.SelectedIndex = 0;
         NetworkBox.ItemsSource = new[] { "VATSIM", "IVAO", "None" };
         NetworkBox.SelectedIndex = 0;
         timer.Tick += (_, _) => Tick();
@@ -73,28 +68,20 @@ public partial class MainWindow : Window
             return;
         }
         FindAirport();
-        StartSession();
+        session = new AtisSession(database, new AirportReporter(new WebSource(http)), new AtisDecider(new LandingHistory(), new AtisGenerator()), output)
+        {
+            Decided = Developer ? WriteLog : null
+        };
+        ApplySettings();
         PowerButton.IsEnabled = true;
         ShowStatus();
         timer.Start();
     }
 
-    // A new session forgets everything, so made-up data never mix with real data
-    void StartSession()
+    void WriteLog(AirportReport report, AtisDecision decision)
     {
-        if (database == null) return;
-        session?.Update(null, DateTime.UtcNow);
-        var scenario = Scenario;
-        var client = scenario != null && simulator.Airport is { } a ? scenario.CreateClient(a) : http;
-        session = new AtisSession(database, new AirportReporter(new WebSource(client)), new AtisDecider(new LandingHistory(), new AtisGenerator()), output)
-        {
-            Decided = !Developer ? null : (report, decision) =>
-            {
-                try { log.Add(report, decision, DateTime.UtcNow, scenario); logProblem = ""; }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { logProblem = "Log not saved: " + e.Message; }
-            }
-        };
-        ApplySettings();
+        try { log.Add(report, decision, DateTime.UtcNow); logProblem = ""; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { logProblem = "Log not saved: " + e.Message; }
     }
 
     void Tick()
@@ -136,7 +123,6 @@ public partial class MainWindow : Window
 
     void ShowStatus()
     {
-        ShowScenario();
         if (!on) { Show("OFF", Gray, "Radio is off", "Choose an airport and turn the radio on."); return; }
         if (simulator.Airport == null) { Show("NOTHING", Gray, "Unknown airport", "Enter a four-letter code, such as LKPR."); return; }
         if (FrequencyBox.Items.Count == 0) { Show("SILENT", Gray, simulator.Airport.Name, "This airport has no known ATIS frequency."); return; }
@@ -162,19 +148,6 @@ public partial class MainWindow : Window
         Show(badge, color, s.Airport.Name, d.Reason, string.Join("   ", new[] { source, logProblem }.Concat(s.Problems).Where(x => x.Length > 0)), d.Text, d.Checks);
     }
 
-    void ShowScenario()
-    {
-        ScenarioPanel.Visibility = Scenario == null ? Visibility.Collapsed : Visibility.Visible;
-        if (Scenario is not { } t) return;
-        ScenarioText.Text = "Expected: " + t.Expected;
-        var outcome = on ? session!.Status.Decision?.Outcome : null;
-        bool right = outcome == t.Outcome;
-        // The scenarios describe the default settings
-        (ScenarioResult.Text, ScenarioResult.Foreground) = PlayOverBox.IsChecked == true || NetworkBox.SelectedIndex == (int)Network.None
-            ? ("TEST DATA, not real. Use the default network settings to compare.", Gray)
-            : outcome == null ? ("TEST DATA, not real", Gray) : right ? ("TEST DATA, not real. Correct decision", Green) : ("TEST DATA, not real. WRONG decision", Red);
-    }
-
     void Show(string badge, Brush color, string heading, string reason, string source = "", string text = "", IReadOnlyList<Check>? checks = null)
     {
         BadgeText.Text = badge;
@@ -191,12 +164,10 @@ public partial class MainWindow : Window
         }).ToList();
     }
 
-    void AirportChanged(object sender, TextChangedEventArgs e) { if (database == null) return; FindAirport(); if (Scenario != null) StartSession(); }
+    void AirportChanged(object sender, TextChangedEventArgs e) { if (database != null) FindAirport(); }
     void FrequencyChanged(object sender, SelectionChangedEventArgs e) { if (FrequencyBox.SelectedItem is FrequencyItem f) simulator.Mhz = f.Mhz; }
     void PositionChanged(object sender, RoutedPropertyChangedEventArgs<double> e) { if (IsInitialized) ShowLabels(); }
     void SettingsChanged(object sender, RoutedEventArgs e) => ApplySettings();
-
-    void ScenarioChanged(object sender, SelectionChangedEventArgs e) => StartSession();
 
     void LogClicked(object sender, RoutedEventArgs e)
     {

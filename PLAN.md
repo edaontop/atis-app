@@ -137,7 +137,7 @@ Hotovo, když u každého letiště řekne "reálný / generovaný / ticho" a pr
 
 ### 6. Zkušební režim bez simulátoru
 - [x] okno se zkušebním letadlem: letiště, frekvence, vzdálenost, výška, hlasitost, přílet k letišti
-- [x] 12 zkušebních scénářů s předem daným správným výsledkem
+- [x] 12 zkušebních scénářů s předem daným správným výsledkem (jen v automatických testech, v okně jsou vždy skutečná data)
 - [x] deník rozhodnutí v počítači: odkazy na zdroje, jejich původní odpovědi, kontroly a výsledek
 - [x] `publish.ps1` sestaví appku do jednoho souboru
 - [x] měření přesnosti: `dotnet run --project tools/AirportInfo -- --accuracy`
@@ -152,7 +152,7 @@ Hotovo, když jde celá appka vyzkoušet bez MSFS.
 
 ### 8. Okno
 - [x] letiště, frekvence, text, zdroj, čas, výsledek kontrol
-- [x] pilot vidí jen letiště, text a jestli je ATIS reálný; kontroly, zkušební data a deník jsou v režimu vývojáře (`--dev`)
+- [x] pilot vidí jen letiště, text a jestli je ATIS reálný; poloha letadla, kontroly a deník jsou v režimu vývojáře (`--dev`)
 - [ ] nastavení: hlas, hlasitost, šum
 
 ### 9. Zkouška
