@@ -18,12 +18,25 @@ public class SourcesTests
     public void Vatsim_finds_atis_and_airport_controllers_only()
     {
         var v = Vatsim.Parse(VatsimJson, "KDEN");
-        Assert.Equal(new VatsimStation("KDEN_A_ATIS", 125.6), Assert.Single(v.Atis));
+        Assert.Equal(new Station("KDEN_A_ATIS", 125.6), Assert.Single(v.Atis));
         Assert.Equal("DEN_TWR", Assert.Single(v.Controllers).Callsign);
     }
 
     [Fact]
     public void Vatsim_without_stations_is_empty() => Assert.Empty(Vatsim.Parse(VatsimJson, "LKPR").Controllers);
+
+    [Fact]
+    public void Ivao_atis_belongs_to_the_controller()
+    {
+        var v = Ivao.Parse("""
+            {"clients":{"atcs":[
+              {"callsign":"EGPH_TWR","atcSession":{"frequency":118.705,"position":"TWR"},"atis":{"lines":["voice","INFORMATION KILO"]}},
+              {"callsign":"EGPH_GND","atcSession":{"frequency":121.755,"position":"GND"},"atis":null},
+              {"callsign":"EGPX_CTR","atcSession":{"frequency":135.53,"position":"CTR"}}]}}
+            """, "EGPH");
+        Assert.Equal("EGPH_TWR", Assert.Single(v.Atis).Callsign);
+        Assert.Equal(2, v.Controllers.Count);
+    }
 
     [Theory]
     [InlineData("METAR LKPR 272130Z 23011KT 9999 Q1018 NOSIG\n", "2026-12-27T21:30")]
@@ -106,7 +119,7 @@ public class SourcesTests
         var fake = new Fake(url => url.Contains("metar.vatsim") ? Ok(metar) : url.Contains("vatsim-data") ? Ok("not json") : new(HttpStatusCode.InternalServerError));
         var report = await new AirportReporter(new WebSource(new HttpClient(fake))).GetAsync(Prague);
         Assert.Equal("metar.vatsim.net", report.Metar!.Source);   // the backup was used
-        Assert.Null(report.Vatsim);
+        Assert.Null(report.Online);
         Assert.Null(report.RealAtis);
         Assert.Null(report.Landings);
         Assert.Equal(3, report.Problems.Count);

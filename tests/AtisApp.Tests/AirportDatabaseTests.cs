@@ -7,11 +7,13 @@ public class AirportDatabaseTests
     // Two airports share 122.160 on purpose
     public static AirportDatabase Sample() => AirportDatabase.Parse(
         new StringReader(""""
-            "ident","type","name","latitude_deg","longitude_deg","elevation_ft","icao_code"
-            "LKPR","large_airport","Prague, ""Ruzyne""",50.1008,14.26,1247,"LKPR"
-            "EGLL","large_airport","Heathrow",51.4706,-0.4619,83,"EGLL"
-            "LGSM","medium_airport","Samos",37.69,26.9117,19,"LGSM"
-            "XXXX","heliport","Not an airport",50,14,0,""
+            "ident","type","name","latitude_deg","longitude_deg","elevation_ft","icao_code","gps_code","local_code","iso_country"
+            "LKPR","large_airport","Prague, ""Ruzyne""",50.1008,14.26,1247,"LKPR","LKPR","","CZ"
+            "EGLL","large_airport","Heathrow",51.4706,-0.4619,83,"EGLL","EGLL","","GB"
+            "LGSM","medium_airport","Samos",37.69,26.9117,19,"LGSM","LGSM","","GR"
+            "XXXX","heliport","Not an airport",50,14,0,"","","",""
+            "01M","small_airport","Tishomingo County",34.49,-88.20,578,"","01M","01M","US"
+            "XX01","small_airport","Same local code abroad",10,10,0,"","","01M","XX"
             """"),
         new StringReader("""
             "airport_ident","type","description","frequency_mhz"
@@ -25,7 +27,8 @@ public class AirportDatabaseTests
             "LKPR","0","06",50.0913,14.2270,"24",50.1092,14.2739
             "LKPR","1","04",50.09,14.22,"22",50.11,14.25
             """),
-        new StringReader("icao,mhz,description,source\nLKPR,122.160,ATIS,duplicate\nEGLL,128.080,ATIS,test\n"));
+        new StringReader("icao,mhz,description,source\nLKPR,122.160,ATIS,duplicate\nEGLL,128.080,ATIS,test\n"),
+        new StringReader("SERVICED_FACILITY,FACILITY_TYPE,FREQ,FREQ_USE,SECTORIZATION\n01M,ASOS_AWOS,119.3,01M AWOS-3PT,\n01M,ATCT,112.5,ATIS,\n"));
 
     [Fact]
     public void Reads_airport_with_quotes_and_commas()
@@ -49,9 +52,23 @@ public class AirportDatabaseTests
     [Fact]
     public void Corrections_add_frequencies_without_duplicates()
     {
-        Assert.Single(Sample().Find("LKPR")!.AtisFrequencies);
-        Assert.Equal(2, Sample().Find("EGLL")!.AtisFrequencies.Count);
+        Assert.Single(Sample().Find("LKPR")!.Frequencies);
+        Assert.Equal(2, Sample().Find("EGLL")!.Frequencies.Count);
     }
+
+    [Fact]
+    public void Small_US_airport_gets_its_AWOS_from_the_FAA()
+    {
+        var f = Assert.Single(Sample().Find("01M")!.Frequencies);   // 112.5 is a VOR, not a COM frequency
+        Assert.Equal((119.3, BroadcastKind.AutomaticWeather), (f.Mhz, f.Kind));
+        Assert.Empty(Sample().Find("XX01")!.Frequencies);
+    }
+
+    [Theory]
+    [InlineData("2026-12-27", "24_Dec_2026")]
+    [InlineData("2027-01-20", "24_Dec_2026")]
+    [InlineData("2027-01-21", "21_Jan_2027")]
+    public void Finds_the_current_FAA_cycle(string date, string expected) => Assert.Contains(expected, FaaFrequencies.Url(DateTime.Parse(date)));
 
     [Theory]
     [InlineData(122.16, 122.160, true)]

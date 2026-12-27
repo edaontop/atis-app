@@ -2,26 +2,27 @@ using System.Globalization;
 
 namespace AtisApp.Core.Airports;
 
-/// <summary>Airports, ATIS frequencies and runways from OurAirports, with our own corrections on top.</summary>
+/// <summary>Airports, runways and ATIS or AWOS frequencies. Worldwide from OurAirports, more complete for the US from the FAA, plus our corrections.</summary>
 public class AirportDatabase
 {
     const string BaseUrl = "https://davidmegginson.github.io/ourairports-data/";
     static readonly string[] Files = ["airports.csv", "airport-frequencies.csv", "runways.csv"];
-    static readonly TimeSpan MaxFileAge = TimeSpan.FromDays(30);
+    const string FaaFile = "faa-frequencies.csv";
+    static readonly TimeSpan MaxFileAge = TimeSpan.FromDays(28);
 
     readonly Dictionary<string, Airport> airports;
 
     AirportDatabase(Dictionary<string, Airport> airports) => this.airports = airports;
 
-    public int Count => airports.Count;
+    public IEnumerable<Airport> All => airports.Values;
 
     public Airport? Find(string icao) => airports.GetValueOrDefault(icao.ToUpperInvariant());
 
-    /// <summary>The nearest airport whose ATIS is on this frequency and can be received at this position.</summary>
+    /// <summary>The nearest airport whose ATIS or AWOS is on this frequency and can be received at this position.</summary>
     /// <param name="altitudeFeet">Aircraft altitude above sea level.</param>
     public Airport? FindByFrequency(double mhz, double lat, double lon, double altitudeFeet) =>
         airports.Values
-            .Where(a => a.AtisFrequencies.Any(f => SameChannel(f.Mhz, mhz)))
+            .Where(a => a.Frequencies.Any(f => SameChannel(f.Mhz, mhz)))
             .Select(a => (Airport: a, Nm: RadioRange.DistanceNm(lat, lon, a.Lat, a.Lon)))
             .Where(x => RadioRange.Signal(x.Nm, altitudeFeet - x.Airport.ElevationFeet) > 0)
             .OrderBy(x => x.Nm)
@@ -36,33 +37,44 @@ public class AirportDatabase
     {
         Directory.CreateDirectory(folder);
         foreach (string file in Files)
+            if (!await Refresh(file, () => http.GetByteArrayAsync(BaseUrl + file, cancel)))
+                throw new HttpRequestException("Could not download " + file);
+        bool hasFaa = await Refresh(FaaFile, () => FaaFrequencies.DownloadAsync(http, DateTime.UtcNow, cancel));   // useful, but not required
+
+        // Returns false only when there is no copy at all
+        async Task<bool> Refresh(string file, Func<Task<byte[]>> download)
         {
             string path = Path.Combine(folder, file);
-            if (File.Exists(path) && DateTime.UtcNow - File.GetLastWriteTimeUtc(path) < MaxFileAge) continue;
+            if (File.Exists(path) && DateTime.UtcNow - File.GetLastWriteTimeUtc(path) < MaxFileAge) return true;
             try
             {
-                byte[] data = await http.GetByteArrayAsync(BaseUrl + file, cancel);
+                byte[] data = await download();
                 await File.WriteAllBytesAsync(path + ".tmp", data, cancel);
                 File.Move(path + ".tmp", path, overwrite: true);
             }
-            catch (Exception e) when (File.Exists(path) && e is HttpRequestException or TaskCanceledException && !cancel.IsCancellationRequested) { }
+            catch (Exception e) when (e is HttpRequestException or InvalidDataException || e is TaskCanceledException && !cancel.IsCancellationRequested) { }
+            return File.Exists(path);
         }
         using var a = File.OpenText(Path.Combine(folder, Files[0]));
         using var f = File.OpenText(Path.Combine(folder, Files[1]));
         using var r = File.OpenText(Path.Combine(folder, Files[2]));
         using var corrections = new StreamReader(typeof(AirportDatabase).Assembly.GetManifestResourceStream("atis-frequencies.csv")!);
-        return Parse(a, f, r, corrections);
+        using TextReader faa = hasFaa ? File.OpenText(Path.Combine(folder, FaaFile)) : new StringReader("");
+        return Parse(a, f, r, corrections, faa);
     }
 
-    public static AirportDatabase Parse(TextReader airports, TextReader frequencies, TextReader runways, TextReader corrections)
+    public static AirportDatabase Parse(TextReader airports, TextReader frequencies, TextReader runways, TextReader corrections, TextReader faa)
     {
-        var atis = new Dictionary<string, List<AtisFrequency>>();
-        foreach (var row in Csv.Read(frequencies))
-            if ((row("type") + row("description")).Contains("ATIS", StringComparison.OrdinalIgnoreCase) && Number(row("frequency_mhz")) is { } mhz)
-                Add(atis, row("airport_ident"), new AtisFrequency(mhz, row("description")));
-        foreach (var row in Csv.Read(corrections))
-            if (Number(row("mhz")) is { } mhz && !(atis.TryGetValue(row("icao"), out var known) && known.Any(k => SameChannel(k.Mhz, mhz))))
-                Add(atis, row("icao"), new AtisFrequency(mhz, row("description")));
+        var world = new Dictionary<string, List<WeatherFrequency>>();
+        foreach (var row in Csv.Read(frequencies)) AddFrequency(world, row("airport_ident"), row("frequency_mhz"), row("type") + " " + row("description"), row("description"));
+        var ours = new Dictionary<string, List<WeatherFrequency>>();
+        foreach (var row in Csv.Read(corrections)) AddFrequency(ours, row("icao"), row("mhz"), row("description"), row("description"));
+        var us = new Dictionary<string, List<WeatherFrequency>>();
+        foreach (var row in Csv.Read(faa))
+        {
+            string description = $"{row("FREQ_USE")} {row("SECTORIZATION")}".Trim();
+            AddFrequency(us, row("SERVICED_FACILITY"), row("FREQ"), row("FACILITY_TYPE") + " " + description, description);
+        }
 
         var ends = new Dictionary<string, List<RunwayEnd>>();
         foreach (var row in Csv.Read(runways))
@@ -78,12 +90,25 @@ public class AirportDatabase
         foreach (var row in Csv.Read(airports))
         {
             if (!row("type").EndsWith("_airport") || Number(row("latitude_deg")) is not { } lat || Number(row("longitude_deg")) is not { } lon) continue;
-            string ident = row("ident"), icao = row("icao_code").Length == 4 ? row("icao_code") : ident;
-            if (icao.Length != 4) continue;
-            result[icao] = new Airport(icao, row("name"), lat, lon, Number(row("elevation_ft")) ?? 0,
-                atis.GetValueOrDefault(ident) ?? atis.GetValueOrDefault(icao) ?? [], ends.GetValueOrDefault(ident) ?? []);
+            string ident = row("ident"), gps = row("gps_code");
+            string icao = row("icao_code").Length == 4 ? row("icao_code") : gps.Length == 4 ? gps : ident;
+            // FAA data is newer, so it goes first. Its codes are only unique within the US.
+            var all = new List<WeatherFrequency>();
+            foreach (var list in new[] { row("iso_country") == "US" ? us.GetValueOrDefault(row("local_code")) : null, ours.GetValueOrDefault(icao), world.GetValueOrDefault(ident) })
+                foreach (var item in list ?? [])
+                    if (!all.Any(x => SameChannel(x.Mhz, item.Mhz))) all.Add(item);
+            result[icao] = new Airport(icao, row("name"), lat, lon, Number(row("elevation_ft")) ?? 0, all, ends.GetValueOrDefault(ident) ?? []);
         }
         return new AirportDatabase(result);
+    }
+
+    // Keeps only frequencies that broadcast weather and that an aircraft COM radio can tune
+    static void AddFrequency(Dictionary<string, List<WeatherFrequency>> lists, string airport, string mhzText, string type, string description)
+    {
+        if (Number(mhzText) is not { } mhz || mhz is < 118 or >= 137) return;
+        bool Has(string word) => type.Contains(word, StringComparison.OrdinalIgnoreCase);
+        if (Has("ATIS")) Add(lists, airport, new WeatherFrequency(mhz, BroadcastKind.Atis, description));
+        else if (Has("AWOS") || Has("ASOS") || Has("AWIS") || Has("AWIB")) Add(lists, airport, new WeatherFrequency(mhz, BroadcastKind.AutomaticWeather, description));
     }
 
     static double Heading(double lat1, double lon1, double lat2, double lon2)

@@ -1,12 +1,13 @@
-# ATIS appka pro VATSIM (pracovní název)
+# ATIS appka pro VATSIM a IVAO (pracovní název)
 
-Naladíš v simulátoru frekvenci ATIS. Když ji na VATSIMu nikdo nevysílá, appka ATIS přehraje jako z rádia.
-Zdarma, open source, Windows + MSFS. Na síť VATSIM nic nevysílá.
+Naladíš v simulátoru frekvenci ATIS. Když ji na síti nikdo nevysílá, appka ATIS přehraje jako z rádia.
+Zdarma, open source, Windows, bez vlastního serveru. Nejdřív MSFS + VATSIM, potom IVAO a X-Plane. Na síť nic nevysílá.
 
 ## Jak to běží
 
 1. Z MSFS (SimConnect) přečte naladěnou frekvenci, hlasitost rádia a polohu letadla.
-2. Podle frekvence a polohy najde letiště (OurAirports). Letiště bez ATIS = ticho.
+2. Zjistí letiště a typ stanice. MSFS to ví sám (`COM ACTIVE FREQ TYPE` a `COM ACTIVE FREQ IDENT`), jinak podle frekvence a polohy.
+   ATIS = celé hlášení. AWOS/ASOS (malá letiště) = jen počasí, bez dráhy a písmene. Letiště bez obojího = ticho.
 3. Stáhne všechny zdroje pro to letiště, zhruba jednou za 5 minut.
 4. Porovná je a rozhodne (níže).
 5. Text převede na řeč, přidá rádiový efekt a opakuje, dokud pilot nepřeladí.
@@ -23,12 +24,36 @@ Názvy letišť se čtou tak, jak se používají na rádiu (LKPR = Ruzyně, ne 
 
 | Zdroj | K čemu |
 |---|---|
-| VATSIM data feed | je online ATIS nebo řídící? |
+| VATSIM / IVAO data feed | je online ATIS nebo řídící? (IVAO nejvýš jednou za 15 s) |
 | atis.info | reálný ATIS, USA |
 | atis.guru | reálný ATIS, Evropa (až po svolení) |
 | aviationweather.gov, záloha metar.vatsim.net | METAR |
 | adsb.lol | letadla v ose dráhy (ODbL, uvést zdroj) |
-| OurAirports | frekvence, dráhy |
+| simulátor sám | frekvence všech letišť, které simulátor zná |
+| OurAirports, FAA (USA) | frekvence, dráhy; záloha a zkušební režim |
+| ŘLP ibs.rlp.cz | reálný ATIS LKPR, LKTB, LKMT, LKKV (programy blokuje, jen po dohodě) |
+
+## Pokrytí (změřeno 27. 12. 2026)
+
+| Letiště na světě | Celkem | S aktuálním METARem |
+|---|---|---|
+| s frekvencí ATIS | 1 391 | 1 230 |
+| jen s AWOS/ASOS | 2 060 | 1 776 |
+| bez známé frekvence | 44 493 | 1 587 |
+
+Přeměření: `dotnet run --project tools/AirportInfo -- --coverage`
+
+## Nastavení pro uživatele
+
+- **Když je ATIS online na síti:** mlčet (výchozí) / přehrát i tak. Při přehrání jasně ukázat, že na síti platí ATIS řídícího.
+- síť: VATSIM / IVAO / žádná
+- hlas, hlasitost, šum
+
+## Server
+
+Není potřeba. Každý pilot stahuje sám a limity zdrojů platí na jeho IP adresu.
+Vlastní server by u adsb.lol naopak vadil: všichni by sdíleli jeden limit.
+Vrátit se k tomu, až budou stovky pilotů najednou: malá mezipaměť pro atis.info.
 
 ## Kontroly
 
@@ -77,6 +102,8 @@ Hotovo, když se otevře prázdné okno a testy projdou.
 ### 3. Data
 - [x] databáze letišť, frekvencí a drah z OurAirports + soubor s ručními opravami (u JFK frekvence chybí)
 - [x] VATSIM, METAR (2 zdroje), atis.info, adsb.lol
+- [x] malá letiště, AWOS/ASOS, úřední frekvence FAA
+- [x] síť IVAO
 - [ ] atis.guru připravit, ale vypnout do svolení
 - [x] ukládat odpovědi na 5 minut, výpadek jednoho zdroje nesmí shodit appku
 
@@ -85,7 +112,9 @@ Hotovo, když appka pro zadané letiště vypíše všechno, co o něm ví.
 ### 4. Kontroly a rozhodnutí
 - [ ] 8 kontrol z tabulky výše, každá s vlastním testem
 - [ ] dráha podle letadel v ose: poloha každé 2 minuty, paměť 30 minut
-- [ ] generátor ATIS z METARu včetně písmene
+- [ ] generátor ATIS z METARu včetně písmene, zvlášť AWOS (jen počasí)
+- [ ] číst evropskou dohlednost v metrech a RVR (`0250 R27/0650N`)
+- [ ] volba "přehrát i tak", když je ATIS na síti
 
 Hotovo, když u každého letiště řekne "reálný / generovaný / ticho" a proč.
 
@@ -99,7 +128,8 @@ Hotovo, když u každého letiště řekne "reálný / generovaný / ticho" a pr
 Hotovo, když jde celá appka vyzkoušet bez MSFS.
 
 ### 7. Napojení na MSFS
-- [ ] číst COM1 a COM2, poslech, hlasitost, polohu a výšku
+- [ ] číst COM1 a COM2 včetně typu a letiště stanice, poslech, hlasitost, polohu a výšku
+- [ ] rozhraní simulátoru oddělit, aby šel přidat X-Plane
 - [ ] vyzkoušet, jestli nehraje zároveň ATIS simulátoru, případně najít řešení
 - [ ] opětovné připojení po restartu simulátoru
 
@@ -114,6 +144,10 @@ Hotovo, když jde celá appka vyzkoušet bez MSFS.
 ### 10. Vydání
 - [ ] název, licence, návod v angličtině, uvedení zdrojů (adsb.lol, OurAirports...)
 - [ ] GitHub, video, příspěvek pro komunitu
+
+### 11. Další simulátory a sítě
+- [ ] X-Plane 12.1.1+ přes jeho vestavěné Web API (port 8086), frekvence z apt.dat v počítači uživatele
+- [ ] vyzkoušet IVAO s piloty
 
 ## Nejistoty
 

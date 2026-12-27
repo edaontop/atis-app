@@ -4,10 +4,10 @@ using AtisApp.Core.Airports;
 namespace AtisApp.Core.Sources;
 
 /// <summary>Everything the sources say about one airport. Null means the source failed, see <see cref="Problems"/>.</summary>
-public record AirportReport(Airport Airport, VatsimAirport? Vatsim, Metar? Metar, IReadOnlyList<RealAtis>? RealAtis,
+public record AirportReport(Airport Airport, NetworkAirport? Online, Metar? Metar, IReadOnlyList<RealAtis>? RealAtis,
     IReadOnlyList<Landing>? Landings, IReadOnlyList<string> Problems);
 
-public class AirportReporter(WebSource web)
+public class AirportReporter(WebSource web, Network network = Network.Vatsim)
 {
     public async Task<AirportReport> GetAsync(Airport airport, CancellationToken cancel = default)
     {
@@ -22,10 +22,10 @@ public class AirportReporter(WebSource web)
                 return null;
             }
         }
-        var vatsim = Try("VATSIM", new Vatsim(web).GetAsync(airport.Icao, cancel));
+        var online = Try(network.ToString(), (network == Network.Ivao ? new Ivao(web) : (INetwork)new Vatsim(web)).GetAsync(airport.Icao, cancel));
         var metar = Try("METAR", new MetarSource(web).GetAsync(airport.Icao, cancel));
         var atis = Try("Real ATIS", new RealAtisSource(web).GetAsync(airport.Icao, cancel));
         var landings = Try("Traffic", new Traffic(web).GetLandingsAsync(airport, cancel));
-        return new AirportReport(airport, await vatsim, await metar, await atis, await landings, problems);
+        return new AirportReport(airport, await online, await metar, await atis, await landings, problems);
     }
 }
