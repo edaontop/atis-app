@@ -1,0 +1,9 @@
+<Window x:Class="AtisApp.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="ATIS" Width="460" Height="260" WindowStartupLocation="CenterScreen">
+    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+        <TextBlock Text="No ATIS tuned" FontSize="24" HorizontalAlignment="Center" />
+        <TextBlock Text="Simulator not connected" Margin="0,8,0,0" HorizontalAlignment="Center" />
+    </StackPanel>
+</Window>
