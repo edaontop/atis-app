@@ -166,3 +166,52 @@ public class PlaybackTests
     public void Names_are_plain_letters(string name, string expected)
         => Assert.Equal(expected, SpokenNames.For(new Airport("X", name, 0, 0, 0, [], [])));
 }
+
+public class ScenarioTests
+{
+    public static TheoryData<int, Network> All
+    {
+        get
+        {
+            var data = new TheoryData<int, Network>();
+            for (int i = 0; i < TestScenario.All.Count; i++) { data.Add(i, Network.Vatsim); data.Add(i, Network.Ivao); }
+            return data;
+        }
+    }
+
+    static async Task<(AirportReport Report, AtisDecision Decision)> Decide(TestScenario s, Network network = Network.Vatsim)
+    {
+        var airport = new Airport("KTST", "Test field", 40, -80, 500, [new(118, BroadcastKind.Atis, "ATIS")],
+            [new("09", 40, -80.02, 90, 10000), new("27", 40, -79.98, 270, 10000)]);
+        var report = await new AirportReporter(new WebSource(s.CreateClient(airport))).GetAsync(airport, network);
+        return (report, new AtisDecider(new LandingHistory(), new AtisGenerator()).Decide(report, AtisKind.Combined, new DecisionOptions(), DateTime.UtcNow));
+    }
+
+    [Theory]
+    [MemberData(nameof(All))]
+    public async Task Scenario_ends_as_described(int index, Network network)
+    {
+        var s = TestScenario.All[index];
+        var (_, d) = await Decide(s, network);
+        Assert.Equal(s.Outcome, d.Outcome);
+        if (s.Outcome == Outcome.Generated) Assert.Equal(!s.Expected.StartsWith("Leave the runway out"), d.Text.Contains("RWY 09"));
+    }
+
+    [Fact]
+    public async Task Log_has_everything_needed_to_check_the_decision()
+    {
+        string folder = Directory.CreateTempSubdirectory("atis-log").FullName;
+        try
+        {
+            var s = TestScenario.All[4];
+            var (report, decision) = await Decide(s);
+            var log = new DecisionLog(folder);
+            log.Add(report, decision, DateTime.UtcNow, s);
+            log.Add(report, decision, DateTime.UtcNow);
+            string text = File.ReadAllText(Assert.Single(Directory.GetFiles(folder)));
+            foreach (string part in new[] { "TEST, made up", "DATA      live", "GENERATED", "-> OK", "Failed   Aircraft land there", "TEST1", "https://atis.info/api/KTST", "https://api.adsb.lol/", "https://aviationweather.gov/", "LANDING RWY 27" })
+                Assert.Contains(part, text);
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+}

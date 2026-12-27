@@ -5,13 +5,18 @@ namespace AtisApp.Core.Sources;
 
 /// <summary>Everything the sources say about one airport. Null means the source failed, see <see cref="Problems"/>.</summary>
 public record AirportReport(Airport Airport, NetworkAirport? Online, Metar? Metar, IReadOnlyList<RealAtis>? RealAtis,
-    IReadOnlyList<Landing>? Landings, IReadOnlyList<string> Problems);
+    IReadOnlyList<Landing>? Landings, IReadOnlyList<string> Problems)
+{
+    /// <summary>The original answers, for checking the decision by hand.</summary>
+    public IReadOnlyList<SourceAnswer> Answers { get; init; } = [];
+}
 
-public class AirportReporter(WebSource web)
+public class AirportReporter(WebSource source)
 {
     public async Task<AirportReport> GetAsync(Airport airport, Network network, CancellationToken cancel = default)
     {
         var problems = new List<string>();
+        var web = source.Track();
         // One broken source must not stop the others
         async Task<T?> Try<T>(string name, Task<T> task) where T : class?
         {
@@ -32,6 +37,6 @@ public class AirportReporter(WebSource web)
         var metar = Try("METAR", new MetarSource(web).GetAsync(airport.Icao, cancel));
         var atis = Try("Real ATIS", new RealAtisSource(web).GetAsync(airport.Icao, cancel));
         var landings = Try("Traffic", new Traffic(web).GetLandingsAsync(airport, cancel));
-        return new AirportReport(airport, await online, await metar, await atis, await landings, problems);
+        return new AirportReport(airport, await online, await metar, await atis, await landings, problems) { Answers = web.Answers };
     }
 }

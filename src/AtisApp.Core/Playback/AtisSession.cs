@@ -40,6 +40,9 @@ public class AtisSession(AirportDatabase database, AirportReporter reporter, Ati
         set { if (value != settings) { settings = value; Reset(); } }
     }
 
+    /// <summary>Called after every decision, for the log.</summary>
+    public Action<AirportReport, AtisDecision>? Decided { get; set; }
+
     /// <summary>The work started by the last update, for tests.</summary>
     public Task Refreshing => refresh;
 
@@ -74,6 +77,7 @@ public class AtisSession(AirportDatabase database, AirportReporter reporter, Ati
             token.ThrowIfCancellationRequested();   // the pilot tuned away meanwhile
             var decision = decider.Decide(report, kind, settings.Decision, now);
             Status = Status with { Decision = decision, Problems = report.Problems };
+            Decided?.Invoke(report, decision);
             if (decision.Text == playing) return;
             playing = decision.Text;
             if (decision.Outcome == Outcome.Silent) output.Stop();

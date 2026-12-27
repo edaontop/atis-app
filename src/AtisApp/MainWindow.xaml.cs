@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using System.Windows;
@@ -22,14 +23,21 @@ public partial class MainWindow : Window
     readonly HttpClient http = WebSource.CreateClient();
     readonly TestSimulator simulator = new();
     readonly SpeakerOutput output = new(Random.Shared.NextDouble);
+    readonly DecisionLog log = new(Path.Combine(DataFolder, "logs"));
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(0.5) };
     AirportDatabase? database;
     AtisSession? session;
+    string logProblem = "";
     bool on;
+
+    static string DataFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AtisApp");
+    TestScenario? Scenario => ScenarioBox.SelectedItem as TestScenario;   // null = live data
 
     public MainWindow()
     {
         InitializeComponent();
+        ScenarioBox.ItemsSource = new object[] { "Live, real data" }.Concat(TestScenario.All).ToList();
+        ScenarioBox.SelectedIndex = 0;
         NetworkBox.ItemsSource = new[] { "VATSIM", "IVAO", "None" };
         NetworkBox.SelectedIndex = 0;
         timer.Tick += (_, _) => Tick();
@@ -43,20 +51,36 @@ public partial class MainWindow : Window
     {
         try
         {
-            string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AtisApp", "airports");
-            database = await Task.Run(() => AirportDatabase.LoadAsync(http, folder));
+            database = await Task.Run(() => AirportDatabase.LoadAsync(http, Path.Combine(DataFolder, "airports")));
         }
         catch (Exception e) when (e is HttpRequestException or IOException or UnauthorizedAccessException)
         {
             Show("ERROR", Red, "Could not load airports", e.Message + " Check the internet connection and start the app again.");
             return;
         }
-        session = new AtisSession(database, new AirportReporter(new WebSource(http)), new AtisDecider(new LandingHistory(), new AtisGenerator()), output);
-        ApplySettings();
         FindAirport();
+        StartSession();
         PowerButton.IsEnabled = true;
         ShowStatus();
         timer.Start();
+    }
+
+    // A new session forgets everything, so made-up data never mix with real data
+    void StartSession()
+    {
+        if (database == null) return;
+        session?.Update(null, DateTime.UtcNow);
+        var scenario = Scenario;
+        var client = scenario != null && simulator.Airport is { } a ? scenario.CreateClient(a) : http;
+        session = new AtisSession(database, new AirportReporter(new WebSource(client)), new AtisDecider(new LandingHistory(), new AtisGenerator()), output)
+        {
+            Decided = (report, decision) =>
+            {
+                try { log.Add(report, decision, DateTime.UtcNow, scenario); logProblem = ""; }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { logProblem = "Log not saved: " + e.Message; }
+            }
+        };
+        ApplySettings();
     }
 
     void Tick()
@@ -98,6 +122,7 @@ public partial class MainWindow : Window
 
     void ShowStatus()
     {
+        ShowScenario();
         if (!on) { Show("OFF", Gray, "Radio is off", "Choose an airport and turn the radio on."); return; }
         if (simulator.Airport == null) { Show("NOTHING", Gray, "Unknown airport", "Enter a four-letter code, such as LKPR."); return; }
         if (FrequencyBox.Items.Count == 0) { Show("SILENT", Gray, simulator.Airport.Name, "This airport has no known ATIS frequency."); return; }
@@ -107,7 +132,20 @@ public partial class MainWindow : Window
 
         var (badge, color) = d.Outcome switch { Outcome.Real => ("REAL ATIS", Green), Outcome.Generated => ("GENERATED, NOT REAL", Amber), _ => ("SILENT", Gray) };
         string source = d.Time is { } t ? $"{d.Source}, {t:HH:mm}Z   Signal {s.Signal:P0}" : "";
-        Show(badge, color, s.Airport.Name, d.Reason, string.Join("   ", new[] { source }.Concat(s.Problems).Where(x => x.Length > 0)), d.Text, d.Checks);
+        Show(badge, color, s.Airport.Name, d.Reason, string.Join("   ", new[] { source, logProblem }.Concat(s.Problems).Where(x => x.Length > 0)), d.Text, d.Checks);
+    }
+
+    void ShowScenario()
+    {
+        ScenarioPanel.Visibility = Scenario == null ? Visibility.Collapsed : Visibility.Visible;
+        if (Scenario is not { } t) return;
+        ScenarioText.Text = "Expected: " + t.Expected;
+        var outcome = on ? session!.Status.Decision?.Outcome : null;
+        bool right = outcome == t.Outcome;
+        // The scenarios describe the default settings
+        (ScenarioResult.Text, ScenarioResult.Foreground) = PlayOverBox.IsChecked == true || NetworkBox.SelectedIndex == (int)Network.None
+            ? ("TEST DATA, not real. Use the default network settings to compare.", Gray)
+            : outcome == null ? ("TEST DATA, not real", Gray) : right ? ("TEST DATA, not real. Correct decision", Green) : ("TEST DATA, not real. WRONG decision", Red);
     }
 
     void Show(string badge, Brush color, string heading, string reason, string source = "", string text = "", IReadOnlyList<Check>? checks = null)
@@ -126,10 +164,18 @@ public partial class MainWindow : Window
         }).ToList();
     }
 
-    void AirportChanged(object sender, TextChangedEventArgs e) { if (database != null) FindAirport(); }
+    void AirportChanged(object sender, TextChangedEventArgs e) { if (database == null) return; FindAirport(); if (Scenario != null) StartSession(); }
     void FrequencyChanged(object sender, SelectionChangedEventArgs e) { if (FrequencyBox.SelectedItem is FrequencyItem f) simulator.Mhz = f.Mhz; }
     void PositionChanged(object sender, RoutedPropertyChangedEventArgs<double> e) { if (IsInitialized) ShowLabels(); }
     void SettingsChanged(object sender, RoutedEventArgs e) => ApplySettings();
+
+    void ScenarioChanged(object sender, SelectionChangedEventArgs e) => StartSession();
+
+    void LogClicked(object sender, RoutedEventArgs e)
+    {
+        Directory.CreateDirectory(log.Folder);
+        Process.Start(new ProcessStartInfo(log.Folder) { UseShellExecute = true });
+    }
 
     void PowerClicked(object sender, RoutedEventArgs e)
     {

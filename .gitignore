@@ -483,3 +483,6 @@ $RECYCLE.BIN/
 
 # Generated audio
 *.wav
+
+# Built app
+dist/
