@@ -7,9 +7,9 @@ namespace AtisApp.Core.Sources;
 public record AirportReport(Airport Airport, NetworkAirport? Online, Metar? Metar, IReadOnlyList<RealAtis>? RealAtis,
     IReadOnlyList<Landing>? Landings, IReadOnlyList<string> Problems);
 
-public class AirportReporter(WebSource web, Network network = Network.Vatsim)
+public class AirportReporter(WebSource web)
 {
-    public async Task<AirportReport> GetAsync(Airport airport, CancellationToken cancel = default)
+    public async Task<AirportReport> GetAsync(Airport airport, Network network, CancellationToken cancel = default)
     {
         var problems = new List<string>();
         // One broken source must not stop the others
@@ -18,11 +18,17 @@ public class AirportReporter(WebSource web, Network network = Network.Vatsim)
             try { return await task; }
             catch (Exception e) when (e is HttpRequestException or JsonException or KeyNotFoundException or InvalidOperationException)
             {
-                lock (problems) problems.Add($"{name}: {e.Message}");
+                string text = e is HttpRequestException { StatusCode: System.Net.HttpStatusCode.TooManyRequests } ? "busy, will try again later" : e.Message;
+                lock (problems) problems.Add($"{name}: {text}");
                 return null;
             }
         }
-        var online = Try(network.ToString(), (network == Network.Ivao ? new Ivao(web) : (INetwork)new Vatsim(web)).GetAsync(airport.Icao, cancel));
+        var online = Try(network.ToString(), network switch
+        {
+            Network.Vatsim => new Vatsim(web).GetAsync(airport.Icao, cancel),
+            Network.Ivao => new Ivao(web).GetAsync(airport.Icao, cancel),
+            _ => Task.FromResult(new NetworkAirport([], []))
+        });
         var metar = Try("METAR", new MetarSource(web).GetAsync(airport.Icao, cancel));
         var atis = Try("Real ATIS", new RealAtisSource(web).GetAsync(airport.Icao, cancel));
         var landings = Try("Traffic", new Traffic(web).GetLandingsAsync(airport, cancel));

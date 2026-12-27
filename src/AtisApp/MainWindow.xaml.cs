@@ -1,8 +1,147 @@
+using System.IO;
+using System.Net.Http;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+using AtisApp.Audio;
+using AtisApp.Core.Airports;
+using AtisApp.Core.Decisions;
+using AtisApp.Core.Playback;
+using AtisApp.Core.Sources;
 
 namespace AtisApp;
 
 public partial class MainWindow : Window
 {
-    public MainWindow() => InitializeComponent();
+    record FrequencyItem(double Mhz, string Text) { public override string ToString() => Text; }
+    record CheckRow(string Result, Brush Color, string Name, string Detail);
+
+    static readonly Brush Green = Brush("#1B7F4B"), Amber = Brush("#9A6200"), Red = Brush("#B3261E"), Gray = Brush("#5B6670");
+
+    readonly HttpClient http = WebSource.CreateClient();
+    readonly TestSimulator simulator = new();
+    readonly SpeakerOutput output = new(Random.Shared.NextDouble);
+    readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(0.5) };
+    AirportDatabase? database;
+    AtisSession? session;
+    bool on;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        NetworkBox.ItemsSource = new[] { "VATSIM", "IVAO", "None" };
+        NetworkBox.SelectedIndex = 0;
+        timer.Tick += (_, _) => Tick();
+        Loaded += async (_, _) => await LoadAsync();
+        Closed += (_, _) => { timer.Stop(); output.Dispose(); http.Dispose(); };
+        ShowLabels();
+        Show("LOADING", Gray, "Loading airports", "The first start downloads about 20 MB.");
+    }
+
+    async Task LoadAsync()
+    {
+        try
+        {
+            string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AtisApp", "airports");
+            database = await Task.Run(() => AirportDatabase.LoadAsync(http, folder));
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException or UnauthorizedAccessException)
+        {
+            Show("ERROR", Red, "Could not load airports", e.Message + " Check the internet connection and start the app again.");
+            return;
+        }
+        session = new AtisSession(database, new AirportReporter(new WebSource(http)), new AtisDecider(new LandingHistory(), new AtisGenerator()), output);
+        ApplySettings();
+        FindAirport();
+        PowerButton.IsEnabled = true;
+        ShowStatus();
+        timer.Start();
+    }
+
+    void Tick()
+    {
+        if (on && FlyBox.IsChecked == true) DistanceSlider.Value -= 0.5;   // 60 NM a minute, sped up for testing
+        session!.Update(on ? simulator.Read() : null, DateTime.UtcNow);
+        ShowStatus();
+    }
+
+    void FindAirport()
+    {
+        simulator.Airport = database?.Find(AirportBox.Text);
+        FrequencyBox.ItemsSource = simulator.Airport?.Frequencies.Where(f => f.Kind == BroadcastKind.Atis)
+            .Select(f => new FrequencyItem(f.Mhz, FormattableString.Invariant($"{f.Mhz:F3}  {f.Description}"))).ToList();
+        FrequencyBox.SelectedIndex = 0;
+        simulator.Mhz = (FrequencyBox.SelectedItem as FrequencyItem)?.Mhz ?? 0;
+    }
+
+    void ApplySettings()
+    {
+        if (session == null) return;
+        session.Settings = new SessionSettings
+        {
+            Network = (Network)NetworkBox.SelectedIndex,
+            Decision = new DecisionOptions { PlayOverNetworkAtis = PlayOverBox.IsChecked == true }
+        };
+    }
+
+    void ShowLabels()
+    {
+        DistanceLabel.Text = $"Distance: {DistanceSlider.Value:F0} NM";
+        HeightLabel.Text = $"Height: {HeightSlider.Value:N0} ft (range {RadioRange(HeightSlider.Value):F0} NM)";
+        simulator.DistanceNm = DistanceSlider.Value;
+        simulator.HeightFeet = HeightSlider.Value;
+        simulator.Volume = VolumeSlider.Value;
+    }
+
+    static double RadioRange(double feet) => Core.RadioRange.LimitNm(feet);
+
+    void ShowStatus()
+    {
+        if (!on) { Show("OFF", Gray, "Radio is off", "Choose an airport and turn the radio on."); return; }
+        if (simulator.Airport == null) { Show("NOTHING", Gray, "Unknown airport", "Enter a four-letter code, such as LKPR."); return; }
+        if (FrequencyBox.Items.Count == 0) { Show("SILENT", Gray, simulator.Airport.Name, "This airport has no known ATIS frequency."); return; }
+        var s = session!.Status;
+        if (s.Airport == null) { Show("OUT OF RANGE", Gray, simulator.Airport.Name, "Come closer or climb."); return; }
+        if (s.Decision is not { } d) { Show("CHECKING", Gray, s.Airport.Name, s.Problems.Count > 0 ? string.Join(" ", s.Problems) : "Comparing the sources."); return; }
+
+        var (badge, color) = d.Outcome switch { Outcome.Real => ("REAL ATIS", Green), Outcome.Generated => ("GENERATED, NOT REAL", Amber), _ => ("SILENT", Gray) };
+        string source = d.Time is { } t ? $"{d.Source}, {t:HH:mm}Z   Signal {s.Signal:P0}" : "";
+        Show(badge, color, s.Airport.Name, d.Reason, string.Join("   ", new[] { source }.Concat(s.Problems).Where(x => x.Length > 0)), d.Text, d.Checks);
+    }
+
+    void Show(string badge, Brush color, string heading, string reason, string source = "", string text = "", IReadOnlyList<Check>? checks = null)
+    {
+        BadgeText.Text = badge;
+        Badge.Background = color;
+        Heading.Text = heading;
+        Reason.Text = reason;
+        SourceLine.Text = source;
+        if (AtisText.Text != text) AtisText.Text = text;
+        ChecksList.ItemsSource = checks?.Select(c => c.Result switch
+        {
+            CheckResult.Passed => new CheckRow("OK", Green, c.Name, c.Detail),
+            CheckResult.Failed => new CheckRow("Failed", Red, c.Name, c.Detail),
+            _ => new CheckRow("Unknown", Gray, c.Name, c.Detail)
+        }).ToList();
+    }
+
+    void AirportChanged(object sender, TextChangedEventArgs e) { if (database != null) FindAirport(); }
+    void FrequencyChanged(object sender, SelectionChangedEventArgs e) { if (FrequencyBox.SelectedItem is FrequencyItem f) simulator.Mhz = f.Mhz; }
+    void PositionChanged(object sender, RoutedPropertyChangedEventArgs<double> e) { if (IsInitialized) ShowLabels(); }
+    void SettingsChanged(object sender, RoutedEventArgs e) => ApplySettings();
+
+    void PowerClicked(object sender, RoutedEventArgs e)
+    {
+        on = !on;
+        PowerButton.Content = on ? "Turn radio off" : "Turn radio on";
+        Tick();
+    }
+
+    static SolidColorBrush Brush(string hex)
+    {
+        var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        b.Freeze();
+        return b;
+    }
 }

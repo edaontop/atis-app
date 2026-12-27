@@ -117,7 +117,7 @@ public class SourcesTests
     {
         string metar = $"METAR LKPR {DateTime.UtcNow:ddHHmm}Z 23011KT 9999 Q1018";
         var fake = new Fake(url => url.Contains("metar.vatsim") ? Ok(metar) : url.Contains("vatsim-data") ? Ok("not json") : new(HttpStatusCode.InternalServerError));
-        var report = await new AirportReporter(new WebSource(new HttpClient(fake))).GetAsync(Prague);
+        var report = await new AirportReporter(new WebSource(new HttpClient(fake))).GetAsync(Prague, Network.Vatsim);
         Assert.Equal("metar.vatsim.net", report.Metar!.Source);   // the backup was used
         Assert.Null(report.Online);
         Assert.Null(report.RealAtis);

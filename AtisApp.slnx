@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/AtisApp.Audio/AtisApp.Audio.csproj" />
     <Project Path="src/AtisApp.Core/AtisApp.Core.csproj" />
     <Project Path="src/AtisApp/AtisApp.csproj" />
   </Folder>

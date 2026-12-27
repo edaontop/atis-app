@@ -8,11 +8,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="System.Speech" Version="11.0.1" />
-  </ItemGroup>
-
-  <ItemGroup>
     <ProjectReference Include="..\..\src\AtisApp.Core\AtisApp.Core.csproj" />
+    <ProjectReference Include="..\..\src\AtisApp.Audio\AtisApp.Audio.csproj" />
   </ItemGroup>
 
 </Project>

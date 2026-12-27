@@ -1,13 +1,13 @@
 # ATIS app for VATSIM and IVAO (working title)
 
-Tune an ATIS or AWOS frequency in Microsoft Flight Simulator. When nobody is broadcasting it on the network, this app reads the ATIS to you like a real radio.
+Tune an ATIS frequency in Microsoft Flight Simulator. When nobody is broadcasting it on the network, this app reads the ATIS to you like a real radio.
 
 - Uses the real-world ATIS when it is recent and agrees with the METAR
 - Otherwise builds one from the METAR and estimates the runway from live traffic
 - Works at about 1,200 airports worldwide: every one with a known ATIS frequency and a current METAR
 - Plays on your PC only and never transmits on the network
 
-**Status:** early development, not usable yet. The build plan is in [PLAN.md](PLAN.md) (in Czech).
+**Status:** early development. The test window works without a simulator; the simulator connection is not built yet. The build plan is in [PLAN.md](PLAN.md) (in Czech).
 
 For flight simulation only. Not affiliated with VATSIM or IVAO.
 
@@ -20,6 +20,7 @@ dotnet test
 dotnet run --project src/AtisApp
 dotnet run --project tools/AirportInfo -- LKPR KJFK   # what every source says, and the decision
 dotnet run --project tools/AirportInfo -- --audit       # check all airports in the world
+dotnet run --project tools/AirportInfo -- --accuracy 15 # compare our runway with the real US ATIS
 ```
 
 ## Data

@@ -1,32 +1,24 @@
+using System.Globalization;
+using AtisApp.Audio;
 using AtisApp.Core;
-using System;
-using System.IO;
-using System.Speech.AudioFormat;
-using System.Speech.Synthesis;
+using AtisApp.Core.Playback;
+using NAudio.Wave;
 
-// VoiceDemo <atis.txt> <airport name>                              prints the spoken text
-// VoiceDemo <atis.txt> <airport name> <out.wav> <voice> <rate> <noise> [signal from] [signal to]   also records it
-static class VoiceDemo
+// VoiceDemo <atis.txt> <ICAO> <airport name> [out.wav] [signal from] [signal to]
+CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+string text = AtisSpeech.ToSpeech(File.ReadAllText(args[0]), args[2]);
+Console.WriteLine(text);
+if (args.Length < 4) return;
+
+double from = args.Length > 4 ? double.Parse(args[4]) : 1, to = args.Length > 5 ? double.Parse(args[5]) : from;
+var speech = WindowsVoice.Speak(text, args[1]);
+var broadcast = new LoopingBroadcast(WindowsVoice.Rate, 0.025) { Signal = from };
+broadcast.Play(speech);
+using var file = new WaveFileWriter(args[3], new WaveFormat(WindowsVoice.Rate, 16, 1));
+var block = new float[WindowsVoice.Rate / 10];
+for (int done = 0; done < speech.Length + WindowsVoice.Rate; done += block.Length)
 {
-    static void Main(string[] a)
-    {
-        string text = AtisSpeech.ToSpeech(File.ReadAllText(a[0]), a[1]);
-        Console.WriteLine(text);
-        if (a.Length < 6) return;
-        string clean = Path.GetTempFileName();
-        using (var s = new SpeechSynthesizer())
-        {
-            s.SelectVoice(a[3]);
-            s.Rate = int.Parse(a[4]);
-            s.SetOutputToWaveFile(clean, new SpeechAudioFormatInfo(22050, AudioBitsPerSample.Sixteen, AudioChannel.Mono));
-            s.Speak(text);
-        }
-        RadioEffect.Apply(clean, a[2], Number(a, 5), Number(a, 6), Number(a, 7));
-        File.Delete(clean);
-    }
-
-    static double Number(string[] a, int i)
-    {
-        return a.Length > i ? double.Parse(a[i], System.Globalization.CultureInfo.InvariantCulture) : 1;
-    }
+    broadcast.Signal = from + (to - from) * Math.Min(1, done / (double)speech.Length);
+    broadcast.Read(block);
+    file.WriteSamples(block, 0, block.Length);
 }

@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace AtisApp.Core.Sources;
 
-public enum Network { Vatsim, Ivao }
+public enum Network { Vatsim, Ivao, None }
 
 public record Station(string Callsign, double Mhz);
 

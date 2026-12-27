@@ -91,7 +91,7 @@ Každý krok končí něčím, co jde vyzkoušet. Další začne, až předchoz�
 ### 1. Hlas (hotový základ)
 - [x] převod zkratek na řeč, rádiový efekt, výpočet dosahu, testy
 - [ ] schválit hlas a výslovnost poslechem
-- [ ] seznam rádiových názvů letišť (LKPR = Ruzyně)
+- [x] seznam rádiových názvů letišť (LKPR = Ruzyně), zatím 3 letiště, doplňovat
 
 ### 2. Základ aplikace
 - [x] .NET 10 SDK, projekt ve WPF, Git
@@ -112,7 +112,7 @@ Hotovo, když appka pro zadané letiště vypíše všechno, co o něm ví.
 ### 4. Kontroly a rozhodnutí
 - [x] 8 kontrol z tabulky výše, každá s vlastním testem
 - [x] dráha podle letadel v ose, paměť 30 minut
-- [ ] obnovovat polohu letadel každé 2 minuty (v kroku 5, až appka poběží nepřetržitě)
+- [x] obnovovat polohu letadel každé 2 minuty
 - [x] generátor ATIS z METARu včetně písmene
 - [x] číst evropskou dohlednost v metrech a RVR (`0250 R27/0650N`)
 - [x] volba "přehrát i tak", když je ATIS na síti
@@ -120,22 +120,23 @@ Hotovo, když appka pro zadané letiště vypíše všechno, co o něm ví.
 Hotovo, když u každého letiště řekne "reálný / generovaný / ticho" a proč.
 
 ### 5. Přehrávání
-- [ ] živý efekt: síla signálu se mění za letu, hlasitost, opakování s pauzou
-- [ ] nová informace začne až od začátku další smyčky
+- [x] živý efekt: síla signálu se mění za letu, hlasitost, opakování s pauzou
+- [x] nová informace začne až od začátku další smyčky
 
 ### 6. Zkušební režim bez simulátoru
-- [ ] ručně zadat frekvenci, polohu a výšku
+- [x] okno se zkušebním letadlem: letiště, frekvence, vzdálenost, výška, hlasitost, přílet k letišti
+- [x] měření přesnosti: `dotnet run --project tools/AirportInfo -- --accuracy`
 
 Hotovo, když jde celá appka vyzkoušet bez MSFS.
 
 ### 7. Napojení na MSFS
 - [ ] číst COM1 a COM2 včetně typu a letiště stanice, poslech, hlasitost, polohu a výšku
-- [ ] rozhraní simulátoru oddělit, aby šel přidat X-Plane
+- [x] rozhraní simulátoru oddělit, aby šel přidat X-Plane
 - [ ] vyzkoušet, jestli nehraje zároveň ATIS simulátoru, případně najít řešení
 - [ ] opětovné připojení po restartu simulátoru
 
 ### 8. Okno
-- [ ] letiště, frekvence, text, zdroj, čas, výsledek kontrol
+- [x] letiště, frekvence, text, zdroj, čas, výsledek kontrol
 - [ ] nastavení: hlas, hlasitost, šum
 
 ### 9. Zkouška
@@ -147,9 +148,13 @@ Hotovo, když jde celá appka vyzkoušet bez MSFS.
 - [ ] GitHub, video, příspěvek pro komunitu
 
 ### 11. ATIS do letadla (D-ATIS) a tisk
-- [ ] tlačítko "Poslat do letadla": text jako telex přes síť Hoppie ACARS na volací znak pilota
+O ATIS si řekne pilot v letadle. Appka sama nic neposílá, jen odpoví.
+
+- [ ] pilot v letadle pošle přes Hoppie ACARS telex s kódem letiště (`LKPR`) stanici appky a ATIS mu přijde zpátky do kokpitu
+- [ ] každý pilot má vlastní název stanice (Hoppie dovolí jednomu kódu víc volacích znaků, ale jeden znak drží jen jeden kód)
+- [ ] appka se na zprávy ptá jednou za 45 až 75 sekund, po žádosti krátce po 20 (pravidla Hoppie), odpověď proto může trvat přes minutu
+- [ ] vlastní tlačítko ATIS v letadle se ptá jinde (VATSIM, IVAO...) a appka ho neumí nahradit; ověřit, která letadla pošlou telex libovolné stanici
 - [ ] pilot zadá vlastní Hoppie kód; appka ho uloží šifrovaně a nikam jinam neposílá
-- [ ] posílat jen na žádost pilota a jen když je letadlo na Hoppie online (pravidlo Hoppie)
 - [ ] vytisknout tlačítkem tiskárny v letadle; vyzkoušet, která letadla to umí (FlyByWire, Fenix, PMDG, iniBuilds)
 - [ ] záloha: vytisknout na normální tiskárně
 

@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AtisApp.Core\AtisApp.Core.csproj" />
+    <ProjectReference Include="..\AtisApp.Audio\AtisApp.Audio.csproj" />
   </ItemGroup>
 
   <PropertyGroup>
