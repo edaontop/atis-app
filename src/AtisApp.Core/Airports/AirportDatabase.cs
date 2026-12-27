@@ -1,9 +1,10 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace AtisApp.Core.Airports;
 
 /// <summary>Airports, runways and ATIS or AWOS frequencies. Worldwide from OurAirports, more complete for the US from the FAA, plus our corrections.</summary>
-public class AirportDatabase
+public partial class AirportDatabase
 {
     const string BaseUrl = "https://davidmegginson.github.io/ourairports-data/";
     static readonly string[] Files = ["airports.csv", "airport-frequencies.csv", "runways.csv"];
@@ -15,11 +16,17 @@ public class AirportDatabase
 
     readonly Dictionary<string, Airport> airports;
 
-    AirportDatabase(Dictionary<string, Airport> airports) => this.airports = airports;
+    readonly Dictionary<string, Airport> byStation;
+
+    AirportDatabase(Dictionary<string, Airport> airports)
+    {
+        this.airports = airports;
+        byStation = airports.Values.Where(a => a.WeatherStation != null).ToDictionary(a => a.WeatherStation!);
+    }
 
     public IEnumerable<Airport> All => airports.Values;
 
-    public Airport? Find(string icao) => airports.GetValueOrDefault(icao.ToUpperInvariant());
+    public Airport? Find(string icao) => airports.GetValueOrDefault(icao.ToUpperInvariant()) ?? byStation.GetValueOrDefault(icao.ToUpperInvariant());
 
     /// <summary>The nearest airport whose ATIS is on this frequency and can be received at this position.</summary>
     /// <param name="altitudeFeet">Aircraft altitude above sea level.</param>
@@ -96,6 +103,8 @@ public class AirportDatabase
             if (row("closed") == "1" || Number(row("le_latitude_deg")) is not { } lat1 || Number(row("le_longitude_deg")) is not { } lon1 ||
                 Number(row("he_latitude_deg")) is not { } lat2 || Number(row("he_longitude_deg")) is not { } lon2) continue;
             double heading = Heading(lat1, lon1, lat2, lon2), length = Number(row("length_ft")) ?? 0;
+            // "N", "H1" or "ALL WAY" are water, grass or helicopter surfaces. "16T" is a true heading in the Arctic.
+            if (!RunwayName().IsMatch(row("le_ident")) || !RunwayName().IsMatch(row("he_ident"))) continue;
             Add(ends, row("airport_ident"), new RunwayEnd(row("le_ident"), lat1, lon1, heading, length));
             Add(ends, row("airport_ident"), new RunwayEnd(row("he_ident"), lat2, lon2, (heading + 180) % 360, length));
         }
@@ -108,6 +117,9 @@ public class AirportDatabase
             string side = runway[2..];
             return new[] { (number + 34) % 36 + 1, number % 36 + 1 }.Select(n => n.ToString("00") + side).Any(n => ils.Contains((icao, n)) && all.All(e => e.Name != n));
         }
+
+        using var stationFile = new StreamReader(typeof(AirportDatabase).Assembly.GetManifestResourceStream("metar-stations.csv")!);
+        var stations = Csv.Read(stationFile).ToDictionary(row => row("airport"), row => row("station"));
 
         var result = new Dictionary<string, Airport>();
         foreach (var row in Csv.Read(airports))
@@ -123,7 +135,7 @@ public class AirportDatabase
             // The community data are older, so they only fill gaps
             if (!all.Any(x => x.Kind == BroadcastKind.Atis)) all.AddRange(more.GetValueOrDefault(icao) ?? []);
             var runwayEnds = (ends.GetValueOrDefault(ident) ?? []).Select(e => e with { HasIls = HasIls(icao, e.Name, ends[ident]) }).ToList();
-            result[icao] = new Airport(icao, row("name"), lat, lon, Number(row("elevation_ft")) ?? 0, all, runwayEnds);
+            result[icao] = new Airport(icao, row("name"), lat, lon, Number(row("elevation_ft")) ?? 0, all, runwayEnds) { WeatherStation = stations.GetValueOrDefault(icao) };
         }
         return new AirportDatabase(result);
     }
@@ -136,6 +148,9 @@ public class AirportDatabase
         if (Has("ATIS")) Add(lists, airport, new WeatherFrequency(mhz, BroadcastKind.Atis, description));
         else if (Has("AWOS") || Has("ASOS") || Has("AWIS") || Has("AWIB")) Add(lists, airport, new WeatherFrequency(mhz, BroadcastKind.AutomaticWeather, description));
     }
+
+    [GeneratedRegex(@"^\d{1,2}[LRCT]?$")]
+    private static partial Regex RunwayName();
 
     static double Heading(double lat1, double lon1, double lat2, double lon2)
     {

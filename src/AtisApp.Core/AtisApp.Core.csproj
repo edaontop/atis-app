@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Airports\atis-frequencies.csv" LogicalName="atis-frequencies.csv" />
+    <EmbeddedResource Include="Airports\metar-stations.csv" LogicalName="metar-stations.csv" />
   </ItemGroup>
 
   <ItemGroup>

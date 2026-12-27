@@ -25,6 +25,23 @@ public class MetarSourceTests
     public async Task Newer_report_wins(int? official, int? backup, string expected)
         => Assert.Equal(expected, (await new MetarSource(new WebSource(new HttpClient(new Web(official, backup)))).GetAsync("LKPR"))!.Source);
 
+    class OtherCode : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+        {
+            Assert.Contains("L18,KL18", request.RequestUri!.ToString());
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent($"METAR KLAX {DateTime.UtcNow:ddHHmm}Z 09009KT\nMETAR KL18 {DateTime.UtcNow:ddHHmm}Z 24011KT CLR 03/01 A3000") });
+        }
+    }
+
+    [Fact]
+    public async Task Station_with_another_code_is_used_and_named()
+    {
+        var m = (await new MetarSource(new WebSource(new HttpClient(new OtherCode()))).GetAsync("L18", "KL18"))!;
+        Assert.Equal(("L18", "24011KT CLR 03/01 A3000", "aviationweather.gov, station KL18"), (m.Icao, m.Text, m.Source));
+        Assert.NotNull(m.Second);
+    }
+
     [Fact]
     public async Task Both_failing_is_reported()
         => await Assert.ThrowsAsync<HttpRequestException>(() => new MetarSource(new WebSource(new HttpClient(new Web(null, null)))).GetAsync("LKPR"));

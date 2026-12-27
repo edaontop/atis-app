@@ -36,7 +36,7 @@ public static class AtisSpeech
         {"TRSN","transition"},{"TRM","terminal"},{"STD","standard"},{"SQK","squawk"},{"SPD","speed"},{"RGT","right"},{"RBCK","readback"},
         {"PCT","percent"},{"ACK","acknowledge"},{"RCPT","receipt"},{"COND","condition"},{"RWYCC","runway condition code"},{"WS","wind shear"},{"TURB","turbulence"},
         {"SIGWX","significant weather"},{"WND","wind"},{"MNM","minimum"},{"MAX","maximum"},{"CLD","clouds"},{"DEG","degrees"},{"KT","knots"},{"VRB","variable"},
-        {"GLS","g l s"},{"NDB","n d b"},{"REP","report"},{"INFORM","inform"},{"RUZYNE","roozinyeh"},
+        {"GLS","g l s"},{"NDB","n d b"},{"REP","report"},{"INFORM","inform"},{"RUZYNE","roozinyeh"},{"FEW","few clouds"},{"SCT","scattered"},{"BKN","broken"},{"OVC","overcast"},
         {"VISL","visual"},{"ARRL","arrival"},{"PRI","primary"},{"SRY","secondary"},{"HLDG","holding"},{"FST","first"},{"VFR","v f r"},{"IFR","i f r"},{"UTC","u t c"},{"CLR","clearance"},{"SFC","surface"},{"NMRS","numerous"},{"DPNDNT","dependent"},{"CNVGG","converging"},{"CTL","control"},{"SIMULAPP","simultaneous approaches"}
     };
 
@@ -84,12 +84,13 @@ public static class AtisSpeech
     {
         string t = " " + Regex.Replace(atis.ToUpperInvariant(), @"\s+", " ").Trim() + " ";
 
-        t = Regex.Replace(t, @"^ [A-Z]{3,4} (?=(ATIS|ARR|DEP)\b)", " " + airport.ToLowerInvariant() + " ");
+        t = Regex.Replace(t, @"^ [A-Z0-9-]{3,7} (?=(ATIS|ARR|DEP)\b)", " " + airport.ToLowerInvariant() + " ");
         t = t.Replace(" ATIS INFO ", " INFO ");
         t = Regex.Replace(t, @"(?<=\bA\d{4}) ?\([A-Z ]*\)", " ");       // the altimeter is repeated in brackets
         t = Regex.Replace(t, @"\bRMK\b[^.]*\.?", ". ");                // remarks are not read out
         t = Regex.Replace(t, @"[;,.\s]*,\s*,[,\s]*|\.{2,}", ". ");     // punctuation left over from the feed
 
+        t = Regex.Replace(t, @"\b(FEW|SCT|BKN|OVC) (\d{3,5})(?: ?(M|FT))?\b", m => Words[m.Groups[1].Value] + " " + Amount(m.Groups[2].Value) + (m.Groups[3].Value == "M" ? " meters" : m.Groups[3].Success ? " feet" : "") + ", ");
         t = Regex.Replace(t, @"\b(\d{4})Z", m => Say(m.Groups[1].Value) + " zulu. ");
         t = Regex.Replace(t, @"\b(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?(?:KT|(MPS))\b(?: (\d{3})V(\d{3})\b)?", Wind);
         t = Regex.Replace(t, @"\bCAVOK\b", "cav okay, ");
@@ -124,7 +125,7 @@ public static class AtisSpeech
 
         // Runways: 13L, 4R/22L, "34R, 35L"
         t = Regex.Replace(t, @"\b(RWYS?|RYS?|RUNWAYS?)(\d)", "$1 $2");
-        t = Regex.Replace(t, @"\b(0?[1-9]|[12]\d|3[0-6])([LRC])\b", m => Say(m.Groups[1].Value) + Side(m.Groups[2].Value));
+        t = Regex.Replace(t, @"\b(0?[1-9]|[12]\d|3[0-6])([LRCT])\b", m => Say(m.Groups[1].Value) + Side(m.Groups[2].Value));
         t = Regex.Replace(t, @"\b(RWYS?|RYS?|RUNWAYS?|IN USE|ILS|DEP|AND) (\d{1,2})\b(?! ?(?:FT|FEET|MILE|NM))", m => m.Groups[1].Value + " " + Say(m.Groups[2].Value));
         t = Regex.Replace(t, @"(?<=(?:RWYS?|RUNWAYS?|IN USE) [a-z ]+) (\d{2})\b(?=[ .,])", m => " AND " + Say(m.Groups[1].Value));   // "RWY 25L 18"
         // Taxiways: R10, SC
@@ -173,7 +174,7 @@ public static class AtisSpeech
         return s.ToString();
     }
 
-    static string Side(string s) { return s == "L" ? " left" : s == "R" ? " right" : " center"; }
+    static string Side(string s) { return s == "L" ? " left" : s == "R" ? " right" : s == "T" ? " true" : " center"; }
 
     static string Temperature(string s)
     {
@@ -185,7 +186,7 @@ public static class AtisSpeech
     static string Wind(Match m)
     {
         string dir = m.Groups[1].Value, speed = m.Groups[2].Value;
-        if (dir == "000" && int.Parse(speed) == 0) return "wind calm, ";
+        if (int.Parse(speed) == 0) return "wind calm, ";
         string s = "wind " + (dir == "VRB" ? "variable" : Say(dir)) + " at " + Say(speed.TrimStart('0'));
         if (m.Groups[3].Success) s += " gusts " + Say(m.Groups[3].Value.TrimStart('0'));
         if (m.Groups[4].Success) s += " meters per second";

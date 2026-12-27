@@ -45,7 +45,10 @@ public partial class AtisGuru(WebSource web)
         t = Regex.Replace(t, @"\bQNH[: ]*(\d{4})(?: ?HPA)?\b", "Q$1");
         t = Regex.Replace(t, @"(?<!\bRS )\bWND (?:TDZ |MID |RWY ?\d\d[LRC]? )?(\d{3}|VRB)(?: DEG |/)(\d{1,2}) ?KT(?: MAX (\d{1,2})(?: MNM \d{1,2})? KT)?(?: VRB BTN (\d{3}) AND (\d{3}) DEG)?", m =>
             m.Groups[1].Value + m.Groups[2].Value.PadLeft(2, '0') + (m.Groups[3].Success ? "G" + m.Groups[3].Value : "") + "KT" + (m.Groups[4].Success ? $" {m.Groups[4].Value}V{m.Groups[5].Value}" : ""));
-        t = Regex.Replace(t, @"(?<!\bRS )\b(?:SFC )?(?:WIND|WND)[: ]+(\d{3}|VRB)(?: ?DEG,? ?|/| )(\d{1,2})(?: ?KTS?)?(?=[ .,])", m => m.Groups[1].Value + m.Groups[2].Value.PadLeft(2, '0') + "KT");
+        t = Regex.Replace(t, @"(?<!\bRS )\b(?:SFC )?(?:WIND|WND)[: ]+(\d{1,3}|VRB)(?: ?DEG,? ?|/| )(\d{1,2})(?: ?(KTS?|MPS))?(?=[ .,])", m =>
+            m.Groups[1].Value.PadLeft(3, '0') + m.Groups[2].Value.PadLeft(2, '0') + (m.Groups[3].Value == "MPS" ? "MPS" : "KT"));   // China uses meters per second
+        t = Regex.Replace(t, @"\b(?:WIND|WND) CALM\b", "00000KT");
+        t = Regex.Replace(t, @"\bVIS 9999\b", "9999");
         t = Regex.Replace(t, @"\bVIS(?:IBILITY)?[: ]+(\d{1,2}) ?KM\b", "VIS $1KM");
         t = Regex.Replace(t, @"\bVIS(?:IBILITY)?[: ]+(\d{3,4}) ?M\b", m => $"VIS {int.Parse(m.Groups[1].Value)}M");
         t = Regex.Replace(t, @"(?:\bCLD )?\b(FEW|SCT|BKN|OVC) (\d{3,5}) ?FT\b", m => m.Groups[1].Value + (int.Parse(m.Groups[2].Value) / 100).ToString("000"));

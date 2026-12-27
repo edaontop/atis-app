@@ -34,7 +34,7 @@ public class AirportReporter(WebSource source)
             Network.Ivao => new Ivao(web).GetAsync(airport.Icao, cancel),
             _ => Task.FromResult(new NetworkAirport([], []))
         });
-        var metar = Try("METAR", new MetarSource(web).GetAsync(airport.Icao, cancel));
+        var metar = Try("METAR", new MetarSource(web).GetAsync(airport.Icao, airport.WeatherStation, cancel));
         var atis = Try("Real ATIS", RealAtisAsync());
         var landings = Try("Traffic", new Traffic(web).GetLandingsAsync(airport, cancel));
 

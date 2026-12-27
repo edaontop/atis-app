@@ -1,3 +1,4 @@
+using AtisApp.Core;
 using AtisApp.Core.Airports;
 using AtisApp.Core.Decisions;
 using AtisApp.Core.Sources;
@@ -34,7 +35,76 @@ public class DecisionTests
 
     [Fact] public void Network_atis_means_silence() => Assert.Equal(Outcome.Silent, Decide(real: Real(), atis: [Atis]).Outcome);
     [Fact] public void Network_atis_can_be_played_over() => Assert.Equal(Outcome.Real, Decide(real: Real(), atis: [Atis], controllers: [Tower], playOver: true).Outcome);
-    [Fact] public void No_metar_means_silence() => Assert.Equal(Outcome.Silent, Decide(real: Real(), noMetar: true).Outcome);
+    [Fact] public void No_metar_means_silence() => Assert.Equal(Outcome.Silent, Decide(noMetar: true).Outcome);
+    [Fact] public void Real_atis_can_be_played_without_a_metar() => Assert.Equal(Outcome.Real, Decide(real: Real(), noMetar: true).Outcome);
+    [Theory]
+    [InlineData("24010KT 10SM. ILS RWY 24R.")]          // no pressure
+    [InlineData("24010KT A3000. ILS RWY 18.")]          // no such runway
+    [InlineData("24010KT A3000. VISUAL APCHS.")]        // no runway
+    [InlineData("24010KT 10/25 A3000. ILS RWY 24R.")]   // impossible dew point
+    public void Without_a_metar_the_real_atis_must_be_complete(string text) => Assert.Equal(Outcome.Silent, Decide(real: Real(text), noMetar: true).Outcome);
+
+    [Theory]
+    [InlineData("24010KT 10SM CLR 10/15 A3000")]
+    [InlineData("24010KT 10SM CLR 80/05 A3000")]
+    [InlineData("24010KT 10SM CLR 10/05 A4500")]
+    [InlineData("99010KT 10SM CLR 10/05 A3000")]
+    [InlineData("240199KT 10SM CLR 10/05 A3000")]
+    [InlineData("AUTO RMK AO2 SLPNO")]
+    public void Broken_metar_is_not_used(string metar) => Assert.Equal(Outcome.Silent, Decide(metar: Report(metar)).Outcome);
+
+    [Theory]
+    [InlineData("06010KT 10SM CLR 10/05 A3000", Outcome.Silent)]
+    [InlineData("24010KT 10SM CLR 10/05 A2980", Outcome.Silent)]
+    [InlineData("23012KT 10SM CLR 10/05 A3001", Outcome.Generated)]
+    public void Contradicting_metars_are_not_used(string second, Outcome expected) => Assert.Equal(expected, Decide(metar: Report() with { Second = Report(second) }).Outcome);
+
+    [Fact]
+    public void Forecast_wind_does_not_choose_the_runway()
+    {
+        var d = Decide(metar: Report("10SM CLR 10/05 A3000 TEMPO 06020KT"));
+        Assert.DoesNotContain("RWY", d.Text);
+        Assert.Contains(d.Parts, p => p is { Name: "Wind", Origin: Origin.Missing });
+    }
+
+    const string GoodText = "KTST ATIS INFO P 2050Z. RWY IN USE 24R. 24010G20KT VIS 9000M FEW040 M01/M05 Q1016. ADVS YOU HAVE INFO P.";
+    static string? Guard(string text, string? speech = null) => AtisGuard.CheckGenerated(text, speech ?? AtisSpeech.ToSpeech(text, ""), Report("24010G20KT 9000 FEW040 M01/M05 Q1016 TEMPO 30030KT 0500 FG"), Field, ["24R"]);
+
+    [Fact] public void Guard_lets_a_correct_text_through() => Assert.Null(Guard(GoodText));
+
+    [Theory]
+    [InlineData("24010G20KT", "24012G20KT")]
+    [InlineData("24010G20KT", "30030KT")]        // only in the forecast
+    [InlineData("VIS 9000M", "VIS 0500M")]
+    [InlineData("FEW040", "FEW040 BKN010")]
+    [InlineData("FEW040", "FEW040 FG")]
+    [InlineData("FEW040", "FEW040 FEW040")]
+    [InlineData("M01/M05", "01/M05")]
+    [InlineData("Q1016", "Q1017")]
+    [InlineData("RWY IN USE 24R", "RWY IN USE 24L")]
+    [InlineData("RWY IN USE 24R", "RWY IN USE 18")]
+    [InlineData("2050Z", "2150Z")]
+    [InlineData("ADVS", "BIRD ACTIVITY. ADVS")]
+    public void Guard_stops_anything_that_is_not_in_the_sources(string right, string wrong) => Assert.NotNull(Guard(GoodText.Replace(right, wrong)));
+
+    [Theory]
+    [InlineData("two four zero at one zero", "two four zero at one one")]
+    [InlineData("gusts two zero", "gusts two five")]
+    [InlineData("temperature minus one", "temperature one")]
+    [InlineData("one zero one six", "one zero one niner")]
+    [InlineData("wind", "breeze")]
+    public void Guard_stops_a_reading_mistake(string right, string wrong)
+    {
+        string speech = AtisSpeech.ToSpeech(GoodText, "");
+        Assert.Contains(right, speech.ToLowerInvariant());
+        Assert.NotNull(Guard(GoodText, speech.ToLowerInvariant().Replace(right, wrong)));
+    }
+
+    [Fact]
+    public void Runway_pair_read_as_a_temperature_is_caught()   // a real mistake, Tokyo's "DEP RWY 05/34R"
+        => Assert.NotNull(AtisGuard.CheckReal("Departure runway temperature five, dew point three four, Romeo", Report()));
+
+    [Fact] public void Real_atis_with_two_letters_is_refused() => Assert.Equal(Outcome.Generated, Decide(real: Real("24010KT 10/05 A3000. ILS RWY 24R. ADVS YOU HAVE INFO D.")).Outcome);
     [Fact] public void Old_metar_means_silence() => Assert.Equal(Outcome.Silent, Decide(metar: Report(age: 91)).Outcome);
     [Fact]
     public void Every_part_says_where_it_comes_from()
@@ -94,6 +164,16 @@ public class DecisionTests
     [Fact]
     public void Departure_frequency_does_not_get_the_arrival_atis()
         => Assert.Equal(Outcome.Generated, Decide(real: Real(kind: AtisKind.Arrival), kind: AtisKind.Departure).Outcome);
+
+    [Theory]
+    [InlineData(10, 10, "ARRIVAL")]
+    [InlineData(200, 10, "DEPARTURE")]
+    public void Recent_departure_atis_replaces_an_old_arrival_one(int arrivalAge, int departureAge, string expected)
+    {
+        var real = new[] { Real("24010KT A3000. ILS RWY 24R. DEPARTURE", departureAge, AtisKind.Departure), Real("24010KT A3000. ILS RWY 24R. ARRIVAL", arrivalAge, AtisKind.Arrival) };
+        var d = new AtisDecider(new LandingHistory(), new AtisGenerator()).Decide(new AirportReport(Field, new NetworkAirport([], []), null, real, [], []), AtisKind.Combined, new DecisionOptions(), Now);
+        Assert.EndsWith(expected, d.Text);
+    }
 
     static RunwayChoice Pick(string wind, params RunwayEnd[] landings)
         => RunwayPicker.Pick(Field, landings.GroupBy(r => r.Name).ToDictionary(g => g.Key, g => g.Count()), WeatherValues.FindWind(wind));

@@ -33,6 +33,9 @@ public class AtisGuruTests(ITestOutputHelper output)
     [InlineData("MAIN LANDING RWY 18 R. T 09 DP 08", "runway one eight right. Temperature niner, dew point eight")]
     [InlineData("SFC WIND 080 DEG, 6 KT. VIS CAVOK. T 18. DP 7. QNH 1021", "wind zero eight zero at six. Cav okay. Temperature one eight, dew point seven. Q n h one zero two one")]
     [InlineData("WIND 310/09KT VISIBILITY 0800M", "wind three one zero at niner, visibility eight zero zero meters")]
+    [InlineData("WIND 010 DEG 4 MPS VIS 9999 CLD SCT 1500M T 11 /DP M03 QNH 1024 HPA", "wind zero one zero at four meters per second, visibility one zero kilometers or more, clouds scattered one thousand five hundred meters, temperature one one, dew point minus three, q n h one zero two four")]
+    [InlineData("WIND 0 DEG 0 MPS T M2 /DP M5", "wind calm, temperature minus two, dew point minus five")]
+    [InlineData("WIND CALM. CLD FEW 2000 SCT 9000", "wind calm. Clouds few clouds two thousand, scattered niner thousand")]
     public void Other_layouts_are_read_correctly(string text, string expected)
         => Assert.Contains(expected, AtisSpeech.ToSpeech(AtisGuru.Clean(text), "test"), StringComparison.OrdinalIgnoreCase);
 

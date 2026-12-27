@@ -36,7 +36,7 @@ Názvy letišť se čtou tak, jak se používají na rádiu (LKPR = Ruzyně, ne 
 
 ## Pokrytí (změřeno 28. 12. 2026)
 
-4 584 letišť na světě má aktuální METAR, appka pro ně umí ATIS vytvořit. Reálný ATIS je jen tam, kde si ho v posledních 90 minutách vyžádalo letadlo.
+4 643 letišť na světě má aktuální METAR, appka pro ně umí ATIS vytvořit. Reálný ATIS je jen tam, kde si ho v posledních 90 minutách vyžádalo letadlo.
 
 Přeměření: `dotnet run --project tools/AirportInfo -- --audit`
 
@@ -178,6 +178,16 @@ O ATIS si řekne pilot v letadle. Appka sama nic neposílá, jen odpoví.
 ### 12. Další simulátory a sítě
 - [ ] X-Plane 12.1.1+ přes jeho vestavěné Web API (port 8086), frekvence z apt.dat v počítači uživatele
 - [ ] vyzkoušet IVAO s piloty
+
+## Pojistky proti vymýšlení
+
+1. METAR musí dávat smysl (vítr, teplota, rosný bod, tlak). Když ne, appka mlčí.
+2. Když si dva zdroje METARu odporují, appka mlčí.
+3. Hotový text se před přehráním přečte zpátky (`AtisGuard`). Každé slovo počasí musí být v METARu, dráha musí existovat a vyslovená čísla musí sedět. Jinak appka mlčí.
+4. Skutečný ATIS musí mít rozumná čísla, všude stejné písmeno a dráhy, které na letišti existují.
+5. Bez METARu se nic nevytváří. Skutečný ATIS smí hrát, jen když má vítr, tlak a známou dráhu.
+
+`AirportInfo -- --audit` porovná vyslovená čísla na všech letištích s tím, jak METAR přečetla americká meteorologická služba, a pak v každém textu schválně změní číslici. 28. 12. 2026: 4 643 letišť, pojistka zastavila všech 4 643 chyb.
 
 ## Známé chyby
 

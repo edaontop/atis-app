@@ -2,7 +2,11 @@ namespace AtisApp.Core.Airports;
 
 /// <param name="Icao">ICAO code, or the local code of a small airport that has none.</param>
 public record Airport(string Icao, string Name, double Lat, double Lon, double ElevationFeet,
-    IReadOnlyList<WeatherFrequency> Frequencies, IReadOnlyList<RunwayEnd> Runways);
+    IReadOnlyList<WeatherFrequency> Frequencies, IReadOnlyList<RunwayEnd> Runways)
+{
+    /// <summary>Code of the weather station at the airport, when it reports under another code. Checked by position and name.</summary>
+    public string? WeatherStation { get; init; }
+}
 
 public enum BroadcastKind
 {

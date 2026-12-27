@@ -2,27 +2,45 @@ using System.Text.RegularExpressions;
 
 namespace AtisApp.Core.Sources;
 
+/// <param name="Icao">The airport the report is used for.</param>
 /// <param name="Text">The report without the leading "METAR" and airport code.</param>
-public record Metar(string Icao, DateTime Time, string Text, string Source);
+public record Metar(string Icao, DateTime Time, string Text, string Source)
+{
+    /// <summary>The same report from the second source, for comparison. Null when it has none of this time.</summary>
+    public Metar? Second { get; init; }
+}
 
 public partial class MetarSource(WebSource web)
 {
     static readonly TimeSpan Keep = TimeSpan.FromMinutes(5);
 
-    public async Task<Metar?> GetAsync(string icao, CancellationToken cancel = default)
+    /// <param name="station">Code of the weather station at the airport, when it differs from the airport's own.</param>
+    public async Task<Metar?> GetAsync(string icao, string? station = null, CancellationToken cancel = default)
     {
         // The US weather service, then VATSIM. The newer report wins, and one failed source does not matter.
-        var official = web.GetAsync($"https://aviationweather.gov/api/data/metar?ids={icao}", Keep, cancel);
-        var backup = web.GetAsync($"https://metar.vatsim.net/{icao}", Keep, cancel);
+        string ids = station == null ? icao : $"{icao},{station}";
+        var official = web.GetAsync($"https://aviationweather.gov/api/data/metar?ids={ids}", Keep, cancel);
+        var backup = web.GetAsync($"https://metar.vatsim.net/{ids}", Keep, cancel);
         var found = new List<Metar>();
         HttpRequestException? failure = null;
         foreach (var (task, source) in new[] { (official, "aviationweather.gov"), (backup, "metar.vatsim.net") })
         {
-            try { if (Parse(await task, icao, source, DateTime.UtcNow) is { } metar) found.Add(metar); }
+            try { if (Find(await task, source) is { } metar) found.Add(metar); }
             catch (HttpRequestException e) { failure = e; }
         }
-        if (found.Count == 0 && failure != null) throw failure;
-        return found.MaxBy(m => m.Time);   // the first one when both have the same time
+        if (found.Count == 0)
+        {
+            // The plain files of the US weather service have a few more stations and work when its main service is down
+            try { if (Find(await web.GetAsync($"https://tgftp.nws.noaa.gov/data/observations/metar/stations/{station ?? icao}.TXT", Keep, cancel), "tgftp.nws.noaa.gov") is { } metar) return metar; }
+            catch (HttpRequestException e) { failure ??= e; }
+            return failure == null ? null : throw failure;
+        }
+        var best = found.MaxBy(m => m.Time)!;   // the first one when both have the same time
+        return best with { Second = found.FirstOrDefault(m => m != best && m.Time == best.Time) };
+
+        Metar? Find(string text, string source) => text.Split('\n')
+            .Select(line => Parse(line, icao, source, DateTime.UtcNow) ?? (station == null ? null : Parse(line, station, source, DateTime.UtcNow) is { } m ? m with { Icao = icao, Source = $"{source}, station {station}" } : null))
+            .OfType<Metar>().MaxBy(m => m.Time);
     }
 
     public static Metar? Parse(string text, string icao, string source, DateTime now)

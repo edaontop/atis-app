@@ -88,6 +88,8 @@ async Task<Dictionary<string, Metar>> AllMetars()
     foreach (Match m in Regex.Matches(text, @"^""?((?:METAR |SPECI )?([A-Z0-9]{4}) \d{6}Z [^"",]*)", RegexOptions.Multiline))
         if (MetarSource.Parse(m.Groups[1].Value, m.Groups[2].Value, "aviationweather.gov", DateTime.UtcNow) is { } metar && (!result.TryGetValue(metar.Icao, out var old) || metar.Time > old.Time))
             result[metar.Icao] = metar;
+    foreach (var a in database.All.Where(a => a.WeatherStation != null && !result.ContainsKey(a.Icao)))
+        if (result.TryGetValue(a.WeatherStation!, out var other)) result[a.Icao] = other with { Icao = a.Icao, Source = $"{other.Source}, station {a.WeatherStation}" };
     return result;
 }
 
@@ -107,6 +109,10 @@ async Task Audit()
     }
     Console.WriteLine($"Real ATIS: {passed} of {real.Count} passed\n");
 
+    var decoded = await DecodedByWeatherService();
+    int compared = 0, broken = 0, caught = 0;
+    var differences = new List<string>();
+    var random = new Random(1);
     var outcomes = new Dictionary<string, int>();
     var leftovers = new Dictionary<string, int>();
     foreach (var airport in database.All.Where(a => metars.ContainsKey(a.Icao)))
@@ -114,15 +120,69 @@ async Task Audit()
         var d = decider.Decide(new AirportReport(airport, nobody, metars.GetValueOrDefault(airport.Icao), [], null, []), AtisKind.Combined, new DecisionOptions(), now);
         string key = d.Outcome == Outcome.Silent ? d.Reason : d.Text.Contains("RWY") && true ? "Generated with runway" : "Generated without runway";
         outcomes[key] = outcomes.GetValueOrDefault(key) + 1;
-        if (d.Outcome == Outcome.Silent) continue;
+        if (d.Outcome == Outcome.Silent) { if (!d.Reason.Contains("too old")) Console.WriteLine($"  {airport.Icao}: {d.Reason}  {metars[airport.Icao].Text}"); continue; }
         // Left-over digits or a missing part mean the text would be read wrongly
         string speech = AtisSpeech.ToSpeech(d.Text, "airport");
+        var metar = metars[airport.Icao];
+        if (decoded.TryGetValue((airport.WeatherStation != null && metar.Source.Contains("station") ? airport.WeatherStation : airport.Icao, metar.Time), out var truth))
+        {
+            compared++;
+            if (Difference(speech, truth, metar.Text) is { } wrong) differences.Add($"{airport.Icao}: {wrong}  {metar.Text}");
+        }
+        // Change one digit of the finished text. The guard must notice every time.
+        var digits = Enumerable.Range(0, d.Text.IndexOf(" ADVS ")).Where(i => char.IsDigit(d.Text[i]) && i > d.Text.IndexOf(" INFO ")).ToList();
+        int at = digits[random.Next(digits.Count)];
+        string bad = d.Text[..at] + (char)('0' + (d.Text[at] - '0' + random.Next(1, 10)) % 10) + d.Text[(at + 1)..];
+        var runways = Regex.Match(d.Text, @"RWY IN USE ([^.]+)\.") is { Success: true } used ? used.Groups[1].Value.Split(" AND ") : [];
+        broken++;
+        if (AtisGuard.CheckGenerated(bad, AtisSpeech.ToSpeech(bad, ""), metar, airport, runways) != null) caught++;
+        else Console.WriteLine($"  NOT CAUGHT {d.Text}\n          -> {bad}\n             {metar.Text}");
         foreach (Match m in Regex.Matches(speech, @"\S*\d\S*")) leftovers["digits: " + m.Value] = leftovers.GetValueOrDefault("digits: " + m.Value) + 1;
         foreach (string part in new[] { "wind", "temperature", "visibility|cav okay", "altimeter|q n h" })
             if (!Regex.IsMatch(speech, part, RegexOptions.IgnoreCase)) leftovers["no " + part] = leftovers.GetValueOrDefault("no " + part) + 1;
     }
+    Console.WriteLine($"Compared with the numbers of the weather service: {compared} airports, {differences.Count} differ");
+    foreach (string x in differences.Take(15)) Console.WriteLine("  " + x);
+    Console.WriteLine($"Broken on purpose: {broken}, stopped by the guard: {caught}\n");
     foreach (var o in outcomes) Console.WriteLine($"{o.Value,6}  {o.Key}");
     foreach (var l in leftovers.OrderByDescending(l => l.Value).Take(15)) Console.WriteLine($"{l.Value,6}  {l.Key}");
+}
+
+// The weather service publishes its own reading of every report, made by other software
+async Task<Dictionary<(string, DateTime), string[]>> DecodedByWeatherService()
+{
+    using var gzip = new GZipStream(await http.GetStreamAsync("https://aviationweather.gov/data/cache/metars.cache.csv.gz"), CompressionMode.Decompress);
+    var result = new Dictionary<(string, DateTime), string[]>();
+    foreach (string line in (await new StreamReader(gzip).ReadToEndAsync()).Split('\n'))
+        if (Regex.Match(line, @"^(?:""[^""]*""|[^,]*),([A-Z0-9]{4}),([^,]+),(.*)$") is { Success: true } m && DateTime.TryParse(m.Groups[2].Value, null, DateTimeStyles.AdjustToUniversal, out var time))
+            result[(m.Groups[1].Value, time.AddSeconds(-time.Second))] = m.Groups[3].Value.Split(',');   // lat, lon, temperature, dew point, wind direction, knots, gust, visibility, inches
+    return result;
+}
+
+// Compares what is said with those numbers
+static string? Difference(string speech, string[] truth, string metar)
+{
+    string[] names = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "niner"];
+    string N = $"((?:minus )?(?:(?:{string.Join('|', names)}) ?)+)";
+    double? Said(string pattern, int group = 1)
+    {
+        var m = Regex.Match(speech.ToLowerInvariant(), pattern.Replace("#", N));
+        if (!m.Success) return null;
+        string words = m.Groups[group].Value.Trim();
+        double value = double.Parse(string.Concat(words.Replace("minus ", "").Split(' ').Select(w => Array.IndexOf(names, w))));
+        return words.StartsWith("minus") ? -value : value;
+    }
+    double? True(int i) => double.TryParse(truth[i], out double v) ? v : null;
+    bool Far(double? a, double? b, double limit) => a != null && b != null && Math.Abs(a.Value - b.Value) > limit;
+    double knots = metar.Contains("MPS") ? 1.94384 : 1;
+    if (Far(Said("temperature #"), True(2), 1)) return $"temperature {Said("temperature #")} / {truth[2]}";
+    if (Far(Said("dew point #"), True(3), 1)) return $"dew point {Said("dew point #")} / {truth[3]}";
+    if (Far(Said("wind # ?at #"), True(4), 5)) return $"wind direction {Said("wind # ?at #")} / {truth[4]}";
+    if (Far(Said("wind (?:variable|#) ?at #", 2) * knots, True(5), 1)) return $"wind speed {Said("wind (?:variable|#) ?at #", 2)} / {truth[5]}";
+    if (Far(Said("gusts #") * knots, True(6), 1)) return $"gusts {Said("gusts #")} / {truth[6]}";
+    if (Far(Said("altimeter #") / 100, True(8), 0.02)) return $"altimeter {Said("altimeter #")} / {truth[8]}";
+    if (Far(Said("q n h #"), True(8) * 33.8639, 1)) return $"pressure {Said("q n h #")} / {truth[8]}";
+    return null;
 }
 
 async Task PrintCoverage()
@@ -192,7 +252,8 @@ async Task Accuracy(int minutes)
             bool right = choice.Runways.Count > 0 && choice.Runways.All(r => truth.Any(t => RunwayPicker.Matches(t, r)));
             double Heading(string r) => airport.Runways.FirstOrDefault(e => RunwayPicker.Matches(r, e.Name))?.TrueHeading ?? -999;
             bool sameWay = choice.Runways.Count > 0 && choice.Runways.All(r => truth.Any(t => Heading(t) >= 0 && RunwayPicker.Angle(Heading(t), Heading(r)) < 15));
-            foreach (string key in new[] { name, $"{name}: {choice.Basis}" + (choice.Basis == RunwayBasis.Wind ? wind!.Knots < 6 ? " 3-5 kt" : wind.Knots < 9 ? " 6-8 kt" : " 9+ kt" : "") })
+            double Headwind(string r) => wind!.Knots * Math.Cos(RunwayPicker.Angle(wind.Direction!.Value, Heading(r)) * Math.PI / 180);
+            foreach (string key in new[] { name, $"{name}: {choice.Basis}" + (choice.Basis == RunwayBasis.Wind ? Headwind(choice.Runways[0]) switch { < 3 => " headwind 0-2 kt", < 6 => " headwind 3-5 kt", _ => " headwind 6+ kt" } : "") })
             {
                 var s = score.GetValueOrDefault(key);
                 score[key] = (s.Right + (right ? 1 : 0), s.SameWay + (sameWay ? 1 : 0), s.All + 1);

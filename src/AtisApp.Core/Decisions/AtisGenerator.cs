@@ -30,10 +30,13 @@ public partial class AtisGenerator
         return last.Letter;
     }
 
+    /// <summary>The report without the forecast and the remarks.</summary>
+    public static string CurrentWeather(string metar) => Forecast().Split(metar)[0];
+
     public static string Weather(string metar)
     {
         var result = new List<string>();
-        string[] tokens = Forecast().Split(metar)[0].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        string[] tokens = CurrentWeather(metar).Split(' ', StringSplitOptions.RemoveEmptyEntries);
         for (int i = 0; i < tokens.Length; i++)
         {
             string t = tokens[i].TrimEnd('/', '=');

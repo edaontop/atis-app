@@ -5,6 +5,7 @@ Tune an ATIS frequency in Microsoft Flight Simulator. When nobody is broadcastin
 - Uses the real-world ATIS when it is recent and agrees with the METAR
 - Otherwise builds one from the METAR and estimates the runway from live traffic
 - Works at about 4,500 airports worldwide, every one with a current METAR
+- Reads every text back before playing it and stays silent when anything in it is not in the sources
 - Says where each part comes from: real, verified, estimated or made up
 - Plays on your PC only and never transmits on the network
 

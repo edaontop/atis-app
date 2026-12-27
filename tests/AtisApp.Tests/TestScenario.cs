@@ -17,6 +17,8 @@ public record TestScenario(string Name, Outcome Outcome, string Expected)
     bool HasMetar { get; init; } = true;
     bool Offline { get; init; }
     bool Fog { get; init; }
+    bool Broken { get; init; }
+    bool OtherMetar { get; init; }
     int Aircraft { get; init; } = 3;
     string[] Atis { get; init; } = [];
     string[] Controllers { get; init; } = [];
@@ -33,7 +35,10 @@ public record TestScenario(string Name, Outcome Outcome, string Expected)
         new("Fog and no wind", Outcome.Generated, "Leave the runway out, nothing tells which one is used.") { HasAtis = false, Aircraft = 0, Fog = true },
         new("Controller broadcasts an ATIS", Outcome.Silent, "Stay silent.") { Atis = ["ATIS"], Controllers = ["TWR"] },
         new("Controller without an ATIS", Outcome.Generated, "Leave the runway out, the controller assigns it.") { Controllers = ["TWR"] },
-        new("No METAR", Outcome.Silent, "Stay silent, the weather is never invented.") { HasMetar = false },
+        new("No METAR", Outcome.Silent, "Stay silent, the weather is never invented.") { HasMetar = false, HasAtis = false },
+        new("No METAR, but a recent real ATIS", Outcome.Real, "Play the real ATIS, nothing in it is made by the app.") { HasMetar = false },
+        new("Broken METAR", Outcome.Silent, "Stay silent, a dew point above the temperature is impossible.") { HasAtis = false, Broken = true },
+        new("The two METAR sources contradict each other", Outcome.Silent, "Stay silent, nobody knows which one is right.") { HasAtis = false, OtherMetar = true },
         new("Internet is down", Outcome.Silent, "Stay silent and show which sources failed.") { Offline = true },
     ];
 
@@ -57,7 +62,7 @@ public record TestScenario(string Name, Outcome Outcome, string Expected)
                 "api.ivao.aero" => Ivao(),
                 "atis.info" => RealAtis(),
                 "api.adsb.lol" => Traffic(),
-                _ => s.HasMetar ? $"METAR {airport.Icao} {DateTime.UtcNow.AddMinutes(-10):ddHHmm}Z {Weather()}" : ""
+                _ => s.HasMetar ? $"METAR {airport.Icao} {DateTime.UtcNow.AddMinutes(-10):ddHHmm}Z {(s.OtherMetar && host == "metar.vatsim.net" ? Conditions(180, 30, "9999") : s.Broken ? Weather().Replace("15/08", "15/28") : Weather())}" : ""
             };
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(text) });
         }

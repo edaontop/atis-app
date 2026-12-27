@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using AtisApp.Core.Airports;
 using AtisApp.Core.Sources;
 
@@ -46,7 +47,7 @@ public record DecisionOptions
 }
 
 /// <summary>Compares the sources and decides what the pilot hears. The rules are listed in PLAN.md.</summary>
-public class AtisDecider(LandingHistory history, AtisGenerator generator)
+public partial class AtisDecider(LandingHistory history, AtisGenerator generator)
 {
     static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(90), MaxHintAge = TimeSpan.FromHours(6);
 
@@ -72,20 +73,31 @@ public class AtisDecider(LandingHistory history, AtisGenerator generator)
         if (networkAtis && !options.PlayOverNetworkAtis) return Silent("A controller is broadcasting this ATIS on the network.");
         bool controllerDecides = !networkAtis && report.Online?.Controllers.Count > 0;
 
-        // 2. An airport without a current METAR is not served
+        // 2. Without a good METAR nothing is written. Only a real ATIS can still be played.
         var metar = report.Metar;
-        if (metar == null) { Add("METAR available", false, "none"); return Silent("No METAR is available."); }
-        if (!Add("METAR is recent", now - metar.Time <= MaxAge, Age(metar.Time, now))) return Silent("The METAR is too old.");
-        var wind = WeatherValues.FindWind(metar.Text);
+        string? noMetar = null;
+        if (metar == null) { Add("METAR available", false, "none"); noMetar = "No METAR is available."; }
+        else if (!Add("METAR is recent", now - metar.Time <= MaxAge, Age(metar.Time, now))) noMetar = "The METAR is too old.";
+        else
+        {
+            // A broken report must not get on the air, however official it is
+            string body = AtisGenerator.CurrentWeather(metar.Text);
+            string? wrong = WeatherValues.FindWind(body) == null && WeatherValues.FindPressure(body) == null ? "it has no wind and no pressure" : AtisGuard.Implausible(body);
+            if (!Add("METAR makes sense", wrong == null, wrong ?? "")) noMetar = $"The METAR cannot be trusted: {wrong}.";
+            else if (!Add("Both METAR sources agree", metar.Second == null ? null : SameWeather(metar, metar.Second), metar.Second == null ? "only one has this report" : "")) noMetar = "The two weather sources contradict each other.";
+        }
+        if (noMetar != null) metar = null;
+        var wind = metar == null ? null : WeatherValues.FindWind(AtisGenerator.CurrentWeather(metar.Text));
 
         // 3. The real ATIS, when it passes everything
         string network = networkAtis ? " On the network, the controller's ATIS applies." : "";
         var real = report.RealAtis?.FirstOrDefault(a => a.Kind == kind) ?? report.RealAtis?.FirstOrDefault(a => a.Kind == AtisKind.Combined)
-            ?? (kind == AtisKind.Combined ? report.RealAtis?.FirstOrDefault(a => a.Kind == AtisKind.Arrival) : null);
+            // The arrival one first, unless only the departure one is recent
+            ?? (kind == AtisKind.Combined ? report.RealAtis?.OrderByDescending(a => now - a.Time <= MaxAge).ThenByDescending(a => a.Kind == AtisKind.Arrival).FirstOrDefault() : null);
         if (real != null && CheckReal(real, metar, wind, airport, landings, now, Add))
         {
             if (!controllerDecides)
-                return new(Outcome.Real, (checks.Any(c => c.Result == CheckResult.Unknown) ? "Real-world ATIS, nothing speaks against it." : "Real-world ATIS, all checks passed.") + network, real.Text, real.Time, real.Source, checks)
+                return new(Outcome.Real, (metar == null ? "Real-world ATIS. There is no METAR to compare it with." : checks.Any(c => c.Result == CheckResult.Unknown) ? "Real-world ATIS, nothing speaks against it." : "Real-world ATIS, all checks passed.") + network, real.Text, real.Time, real.Source, checks)
                 {
                     Parts = [new("Whole text", Origin.Real, $"real-world ATIS of {real.Time:HH:mm}Z from {real.Source}")]
                 };
@@ -94,6 +106,7 @@ public class AtisDecider(LandingHistory history, AtisGenerator generator)
         if (controllerDecides) checks.Add(new Check("Controller without an ATIS", CheckResult.Online, string.Join(", ", report.Online!.Controllers.Select(c => c.Callsign))));
 
         // 4. Otherwise write one
+        if (metar == null) return Silent(noMetar!);
         // Too old to play, but the runway and the approach have probably not changed since
         var earlier = real != null && real.Kind != AtisKind.Departure && now - real.Time is { } age && age > MaxAge && age <= MaxHintAge ? real : null;
         var runway = controllerDecides
@@ -104,7 +117,16 @@ public class AtisDecider(LandingHistory history, AtisGenerator generator)
         bool sameRunway = earlier != null && runway.Runways.Count > 0 && RunwayPicker.FindInText(earlier.Text) is var old && runway.Runways.All(r => old.Any(o => RunwayPicker.Matches(o, r)));
         string? approach = sameRunway && RunwayPicker.FindApproach(earlier!.Text) is { } known ? known : ils ? "ILS" : null;
         string text = generator.Write(metar, runway, approach);
-        var parts = new List<Part> { new("Weather", Origin.Verified, $"official METAR of {metar.Time:HH:mm}Z") };
+        if (AtisGuard.CheckGenerated(text, AtisSpeech.ToSpeech(text, ""), metar, airport, runway.Runways) is { } invented)
+        {
+            Add("Nothing is invented", false, invented);
+            return Silent($"The safety check stopped it: {invented}.");
+        }
+        Add("Nothing is invented", true, "read back and compared with the METAR");
+        var parts = new List<Part> { new("Weather", Origin.Verified, $"official METAR of {metar.Time:HH:mm}Z{(metar.Second != null ? ", the same in two sources" : "")}") };
+        string weather = AtisGenerator.Weather(metar.Text);
+        foreach (var (name, reported) in new[] { ("Wind", WeatherValues.FindWind(weather) != null), ("Visibility", HasVisibility().IsMatch(weather)), ("Temperature", HasTemperature().IsMatch(weather)), ("Pressure", WeatherValues.FindPressure(weather) != null) })
+            if (!reported) parts.Add(new(name, Origin.Missing, "not in the METAR"));
         parts.Add(runway.Basis == RunwayBasis.None ? new("Runway", Origin.Missing, runway.Reason)
             : new("Runway " + string.Join(", ", runway.Runways), runway.Seen ? Origin.Verified : Origin.Estimated, (runway.Seen ? "" : "from ") + runway.Reason));
         if (approach != null) parts.Add(new(approach + " approach", Origin.Estimated, sameRunway && RunwayPicker.FindApproach(earlier!.Text) != null ? $"from the real ATIS of {earlier.Time:HH:mm}Z" : "the runway has an ILS, but the approach in use is not known"));
@@ -113,26 +135,47 @@ public class AtisDecider(LandingHistory history, AtisGenerator generator)
         return new(Outcome.Generated, $"Made from the METAR. {runwayText}{network}", text, metar.Time, metar.Source, checks) { Parts = parts };
     }
 
-    static bool CheckReal(RealAtis atis, Metar metar, Wind? metarWind, Airport airport, IReadOnlyDictionary<string, int> landings, DateTime now, Func<string, bool?, string, bool> add)
+    static bool SameWeather(Metar a, Metar b)
+    {
+        string x = AtisGenerator.CurrentWeather(a.Text), y = AtisGenerator.CurrentWeather(b.Text);
+        return WindsAgree(WeatherValues.FindWind(x), WeatherValues.FindWind(y)) != false &&
+            !(WeatherValues.FindPressure(x) is { } p && WeatherValues.FindPressure(y) is { } q && Math.Abs(p - q) > 2);
+    }
+
+    static bool? WindsAgree(Wind? x, Wind? y) => x == null || y == null ? null : Math.Abs(x.Knots - y.Knots) <= 7 &&
+        !(x is { Direction: { } a, Knots: >= 6 } && y is { Direction: { } b, Knots: >= 6 } && RunwayPicker.Angle(a, b) > 40);
+
+    [GeneratedRegex(@"\b(?:VIS|CAVOK)\b|\dSM\b")]
+    private static partial Regex HasVisibility();
+    [GeneratedRegex(@"(?<!\S)M?\d\d/M?\d\d(?!\S)")]
+    private static partial Regex HasTemperature();
+    [GeneratedRegex(@"\bINFO(?:RMATION)? ([A-Z])\b")]
+    private static partial Regex LetterMention();
+
+    static bool CheckReal(RealAtis atis, Metar? metar, Wind? metarWind, Airport airport, IReadOnlyDictionary<string, int> landings, DateTime now, Func<string, bool?, string, bool> add)
     {
         bool ok = add("Real ATIS is recent", now - atis.Time <= MaxAge, Age(atis.Time, now));
 
         var wind = WeatherValues.FindWind(atis.Text);
-        bool? windAgrees = null;
-        if (wind != null && metarWind != null)
-            windAgrees = Math.Abs(wind.Knots - metarWind.Knots) <= 7 &&
-                !(wind is { Direction: { } a, Knots: >= 6 } && metarWind is { Direction: { } b, Knots: >= 6 } && RunwayPicker.Angle(a, b) > 40);
+        bool? windAgrees = WindsAgree(wind, metarWind);
         ok &= add("Wind agrees with the METAR", windAgrees, $"{Show(wind)} / {Show(metarWind)}");
-        // Text that cannot be compared with the weather at all is not trusted
 
-        double? p1 = WeatherValues.FindPressure(atis.Text), p2 = WeatherValues.FindPressure(metar.Text);
+        double? p1 = WeatherValues.FindPressure(atis.Text), p2 = metar == null ? null : WeatherValues.FindPressure(AtisGenerator.CurrentWeather(metar.Text));
         ok &= add("Pressure agrees with the METAR", p1 == null || p2 == null ? null : Math.Abs(p1.Value - p2.Value) <= 2, $"{p1:F0} / {p2:F0} hPa");
 
-        if (windAgrees == null && (p1 == null || p2 == null)) ok &= add("Weather can be compared", false, "no wind or pressure found in the text");
+        // Text that cannot be compared with the weather at all is not trusted
+        if (metar == null) ok &= add("Has wind and pressure", wind != null && p1 != null, "needed when there is no METAR");
+        else if (windAgrees == null && (p1 == null || p2 == null)) ok &= add("Weather can be compared", false, "no wind or pressure found in the text");
+
+        string? wrong = AtisGuard.Implausible(atis.Text) ?? AtisGuard.CheckReal(AtisSpeech.ToSpeech(atis.Text, ""), metar);
+        ok &= add("Numbers make sense", wrong == null, wrong ?? "");
+
+        var letters = LetterMention().Matches(atis.Text).Select(m => m.Groups[1].Value).Distinct().ToList();
+        ok &= add("Letter is the same everywhere", letters.Count == 0 ? null : letters.All(l => l == atis.Letter), string.Join(", ", letters));
 
         var mentioned = RunwayPicker.FindInText(atis.Text);
         var missing = mentioned.Where(m => !airport.Runways.Any(r => RunwayPicker.Matches(m, r.Name))).ToList();
-        ok &= add("Runways exist", mentioned.Count == 0 || airport.Runways.Count == 0 ? null : missing.Count == 0, string.Join(", ", missing.Count > 0 ? missing : mentioned));
+        ok &= add("Runways exist", mentioned.Count == 0 || airport.Runways.Count == 0 ? (metar == null ? false : null) : missing.Count == 0, string.Join(", ", missing.Count > 0 ? missing : mentioned));
 
         if (atis.Kind != AtisKind.Departure)
         {
