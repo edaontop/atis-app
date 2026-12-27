@@ -16,7 +16,7 @@ public record TestScenario(string Name, Outcome Outcome, string Expected)
     bool HasAtis { get; init; } = true;
     bool HasMetar { get; init; } = true;
     bool Offline { get; init; }
-    string? Weather { get; init; }
+    bool Fog { get; init; }
     int Aircraft { get; init; } = 3;
     string[] Atis { get; init; } = [];
     string[] Controllers { get; init; } = [];
@@ -26,11 +26,11 @@ public record TestScenario(string Name, Outcome Outcome, string Expected)
         new("Everything agrees", Outcome.Real, "Play the real ATIS."),
         new("Real ATIS is 3 hours old", Outcome.Generated, "Refuse the old ATIS and make one from the METAR.") { AtisAge = 180 },
         new("Real ATIS has another wind", Outcome.Generated, "Refuse the ATIS, its wind is 90 degrees off.") { AtisWindShift = 90 },
-        new("Real ATIS has another pressure", Outcome.Generated, "Refuse the ATIS, its pressure is 0.30 inHg off.") { AtisPressure = 29.70 },
+        new("Real ATIS has another pressure", Outcome.Generated, "Refuse the ATIS, its pressure is 10 hPa (0.30 inHg) off.") { AtisPressure = 29.70 },
         new("Aircraft land the other way", Outcome.Generated, "Refuse the ATIS and use the runway where 3 aircraft land.") { AtisOtherWay = true },
         new("No real ATIS, 3 aircraft landing", Outcome.Generated, "Take the runway from the aircraft.") { HasAtis = false },
         new("No real ATIS, no aircraft", Outcome.Generated, "Take the runway from the wind.") { HasAtis = false, Aircraft = 0 },
-        new("Fog and no wind", Outcome.Generated, "Leave the runway out, nothing tells which one is used.") { HasAtis = false, Aircraft = 0, Weather = "00000KT 0250 FG VV001 00/00 Q1016" },
+        new("Fog and no wind", Outcome.Generated, "Leave the runway out, nothing tells which one is used.") { HasAtis = false, Aircraft = 0, Fog = true },
         new("Controller broadcasts an ATIS", Outcome.Silent, "Stay silent.") { Atis = ["ATIS"], Controllers = ["TWR"] },
         new("Controller without an ATIS", Outcome.Generated, "Leave the runway out, the controller assigns it.") { Controllers = ["TWR"] },
         new("No METAR", Outcome.Silent, "Stay silent, the weather is never invented.") { HasMetar = false },
@@ -62,16 +62,21 @@ public record TestScenario(string Name, Outcome Outcome, string Expected)
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(text) });
         }
 
+        // Feet, miles and inches in North America; meters and hectopascals (QNH) elsewhere
+        bool American => airport.Icao[0] is 'K' or 'C' or 'P' or 'T';
+        string Pressure(double inches) => American ? $"A{inches * 100:0000}" : $"Q{inches * 33.8639:0000}";
+        string Conditions(int shift, double inches, string visibility) => $"{Wind(shift):000}12KT {(American ? "10SM" : visibility)} FEW040 15/08 {Pressure(inches)}";
+
         int Wind(int shift = 0) => ((int)Math.Round((runway?.TrueHeading ?? 270) / 10) * 10 + shift + 350) % 360 + 10;
 
-        string Weather() => s.Weather ?? $"{Wind():000}12KT 10SM FEW040 15/08 A3000";
+        string Weather() => s.Fog ? $"00000KT {(American ? "1/8SM" : "0200")} FG VV001 00/00 {Pressure(30)}" : Conditions(0, 30, "9999");
 
         string RealAtis()
         {
             if (!s.HasAtis || runway == null) return "";
             var used = s.AtisOtherWay ? airport.Runways.MaxBy(r => RunwayPicker.Angle(r.TrueHeading, runway.TrueHeading))! : runway;
             string time = DateTime.UtcNow.AddMinutes(-s.AtisAge).ToString("HHmm");
-            string text = $"{airport.Icao} ATIS INFO T {time}Z. {Wind(s.AtisWindShift):000}12KT 10SM FEW040 15/08 A{s.AtisPressure * 100:0000}. LANDING RWY {used.Name}. NOTAMS. THIS IS A TEST. ADVS YOU HAVE INFO T.";
+            string text = $"{airport.Icao} ATIS INFO T {time}Z. {Conditions(s.AtisWindShift, s.AtisPressure, "VIS 10KM")}. LANDING RWY {used.Name}. NOTAMS. THIS IS A TEST. ADVS YOU HAVE INFO T.";
             return JsonSerializer.Serialize(new[] { new { airport = airport.Icao, type = "combined", code = "T", time, datis = text } });
         }
 

@@ -11,13 +11,18 @@ public partial class MetarSource(WebSource web)
 
     public async Task<Metar?> GetAsync(string icao, CancellationToken cancel = default)
     {
-        try
+        // The US weather service, then VATSIM. The newer report wins, and one failed source does not matter.
+        var official = web.GetAsync($"https://aviationweather.gov/api/data/metar?ids={icao}", Keep, cancel);
+        var backup = web.GetAsync($"https://metar.vatsim.net/{icao}", Keep, cancel);
+        var found = new List<Metar>();
+        HttpRequestException? failure = null;
+        foreach (var (task, source) in new[] { (official, "aviationweather.gov"), (backup, "metar.vatsim.net") })
         {
-            string text = await web.GetAsync($"https://aviationweather.gov/api/data/metar?ids={icao}", Keep, cancel);
-            if (Parse(text, icao, "aviationweather.gov", DateTime.UtcNow) is { } metar) return metar;
+            try { if (Parse(await task, icao, source, DateTime.UtcNow) is { } metar) found.Add(metar); }
+            catch (HttpRequestException e) { failure = e; }
         }
-        catch (HttpRequestException) { }
-        return Parse(await web.GetAsync($"https://metar.vatsim.net/{icao}", Keep, cancel), icao, "metar.vatsim.net", DateTime.UtcNow);
+        if (found.Count == 0 && failure != null) throw failure;
+        return found.MaxBy(m => m.Time);   // the first one when both have the same time
     }
 
     public static Metar? Parse(string text, string icao, string source, DateTime now)

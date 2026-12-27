@@ -27,7 +27,7 @@ Názvy letišť se čtou tak, jak se používají na rádiu (LKPR = Ruzyně, ne 
 | VATSIM / IVAO data feed | je online ATIS nebo řídící? (IVAO nejvýš jednou za 15 s) |
 | atis.info | reálný ATIS, USA |
 | atis.guru | reálný ATIS, Evropa (až po svolení) |
-| aviationweather.gov, záloha metar.vatsim.net | METAR |
+| aviationweather.gov (americká meteorologická služba, celý svět) a metar.vatsim.net | METAR, použije se novější |
 | adsb.lol | letadla v ose dráhy (ODbL, uvést zdroj) |
 | simulátor sám | frekvence všech letišť, které simulátor zná |
 | OurAirports, FAA (USA) | frekvence, dráhy; záloha a zkušební režim |
@@ -177,6 +177,10 @@ O ATIS si řekne pilot v letadle. Appka sama nic neposílá, jen odpoví.
 ### 12. Další simulátory a sítě
 - [ ] X-Plane 12.1.1+ přes jeho vestavěné Web API (port 8086), frekvence z apt.dat v počítači uživatele
 - [ ] vyzkoušet IVAO s piloty
+
+## Známé chyby
+
+- Odhad podle větru nezná dráhy jen pro odlety. Ve Frankfurtu tak vybere 18, kde se nepřistává. Opravit seznamem výjimek.
 
 ## Nejistoty
 

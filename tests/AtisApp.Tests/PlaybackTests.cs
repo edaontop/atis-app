@@ -1,4 +1,5 @@
 using System.Net;
+using AtisApp.Core;
 using AtisApp.Core.Airports;
 using AtisApp.Core.Decisions;
 using AtisApp.Core.Playback;
@@ -179,9 +180,9 @@ public class ScenarioTests
         }
     }
 
-    static async Task<(AirportReport Report, AtisDecision Decision)> Decide(TestScenario s, Network network = Network.Vatsim)
+    static async Task<(AirportReport Report, AtisDecision Decision)> Decide(TestScenario s, Network network = Network.Vatsim, string icao = "KTST")
     {
-        var airport = new Airport("KTST", "Test field", 40, -80, 500, [new(118, BroadcastKind.Atis, "ATIS")],
+        var airport = new Airport(icao, "Test field", 40, -80, 500, [new(118, BroadcastKind.Atis, "ATIS")],
             [new("09", 40, -80.02, 90, 10000), new("27", 40, -79.98, 270, 10000)]);
         var report = await new AirportReporter(new WebSource(s.CreateClient(airport))).GetAsync(airport, network);
         return (report, new AtisDecider(new LandingHistory(), new AtisGenerator()).Decide(report, AtisKind.Combined, new DecisionOptions(), DateTime.UtcNow));
@@ -195,6 +196,19 @@ public class ScenarioTests
         var (_, d) = await Decide(s, network);
         Assert.Equal(s.Outcome, d.Outcome);
         if (s.Outcome == Outcome.Generated) Assert.Equal(!s.Expected.StartsWith("Leave the runway out"), d.Text.Contains("RWY 09"));
+    }
+
+    [Fact]
+    public async Task Europe_gets_qnh_and_America_gets_altimeter()
+    {
+        foreach (var s in TestScenario.All.Where(s => s.Outcome != Outcome.Silent))
+        {
+            string europe = AtisSpeech.ToSpeech((await Decide(s, icao: "LKPR")).Decision.Text, "test"), america = AtisSpeech.ToSpeech((await Decide(s)).Decision.Text, "test");
+            Assert.Contains("q n h one zero one six", europe);
+            Assert.DoesNotContain("altimeter", europe);
+            Assert.Contains("altimeter three zero zero zero", america);
+            Assert.DoesNotContain("q n h", america);
+        }
     }
 
     [Fact]
