@@ -161,7 +161,7 @@ async Task Accuracy(int minutes)
             bool right = choice.Runways.Count > 0 && choice.Runways.All(r => truth.Any(t => RunwayPicker.Matches(t, r)));
             double Heading(string r) => airport.Runways.FirstOrDefault(e => RunwayPicker.Matches(r, e.Name))?.TrueHeading ?? -999;
             bool sameWay = choice.Runways.Count > 0 && choice.Runways.All(r => truth.Any(t => Heading(t) >= 0 && RunwayPicker.Angle(Heading(t), Heading(r)) < 15));
-            foreach (string key in new[] { name, $"{name}: {choice.Basis}" })
+            foreach (string key in new[] { name, $"{name}: {choice.Basis}" + (choice.Basis == RunwayBasis.Wind ? wind!.Knots < 6 ? " 3-5 kt" : wind.Knots < 9 ? " 6-8 kt" : " 9+ kt" : "") })
             {
                 var s = score.GetValueOrDefault(key);
                 score[key] = (s.Right + (right ? 1 : 0), s.SameWay + (sameWay ? 1 : 0), s.All + 1);

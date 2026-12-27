@@ -13,23 +13,27 @@
         <Border Background="White" CornerRadius="8" Padding="16,16,4,16">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="0,0,12,0">
-                <TextBlock Text="Test aircraft" FontSize="18" FontWeight="SemiBold" />
-                <TextBlock Text="Works without a flight simulator" Foreground="#5B6670" Margin="0,2,0,12" TextWrapping="Wrap" />
+                <TextBlock x:Name="PanelTitle" Text="Radio" FontSize="18" FontWeight="SemiBold" />
+                <TextBlock x:Name="PanelNote" Text="Choose the airport yourself until the simulator connection is ready." Foreground="#5B6670" Margin="0,2,0,12" TextWrapping="Wrap" />
 
-                <TextBlock Text="Data" />
-                <ComboBox x:Name="ScenarioBox" Padding="6" SelectionChanged="ScenarioChanged" AutomationProperties.Name="Data" Margin="0,0,0,10" />
+                <StackPanel x:Name="DevData" Margin="0,0,0,10">
+                    <TextBlock Text="Data" />
+                    <ComboBox x:Name="ScenarioBox" Padding="6" SelectionChanged="ScenarioChanged" AutomationProperties.Name="Data" />
+                </StackPanel>
                 <TextBlock Text="Airport code" />
                 <TextBox x:Name="AirportBox" Text="KJFK" Padding="6" CharacterCasing="Upper" MaxLength="4" TextChanged="AirportChanged" AutomationProperties.Name="Airport code" />
                 <TextBlock Text="ATIS frequency" Margin="0,10,0,0" />
                 <ComboBox x:Name="FrequencyBox" Padding="6" SelectionChanged="FrequencyChanged" AutomationProperties.Name="ATIS frequency" />
 
+                <StackPanel x:Name="DevPosition">
                 <TextBlock x:Name="DistanceLabel" Margin="0,14,0,0" />
                 <Slider x:Name="DistanceSlider" Maximum="200" Value="20" ValueChanged="PositionChanged" AutomationProperties.Name="Distance" />
                 <TextBlock x:Name="HeightLabel" Margin="0,6,0,0" />
                 <Slider x:Name="HeightSlider" Maximum="40000" Value="8000" SmallChange="500" LargeChange="2000" ValueChanged="PositionChanged" AutomationProperties.Name="Height" />
+                <CheckBox x:Name="FlyBox" Content="Fly towards the airport" Margin="0,8,0,0" />
+                </StackPanel>
                 <TextBlock Text="Radio volume" Margin="0,6,0,0" />
                 <Slider x:Name="VolumeSlider" Maximum="1" Value="0.8" LargeChange="0.1" ValueChanged="PositionChanged" AutomationProperties.Name="Radio volume" />
-                <CheckBox x:Name="FlyBox" Content="Fly towards the airport" Margin="0,8,0,0" />
 
                 <TextBlock Text="Network" Margin="0,14,0,0" />
                 <ComboBox x:Name="NetworkBox" Padding="6" SelectionChanged="SettingsChanged" AutomationProperties.Name="Network" />
@@ -64,8 +68,8 @@
                     <TextBlock x:Name="Reason" Foreground="#3A444D" Margin="0,4,0,0" TextWrapping="Wrap" />
                     <TextBlock x:Name="SourceLine" Foreground="#5B6670" Margin="0,4,0,0" TextWrapping="Wrap" />
                 </StackPanel>
-                <TextBlock Grid.Row="1" Text="Checks" FontWeight="SemiBold" Margin="0,16,0,4" />
-                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                <TextBlock Grid.Row="1" x:Name="ChecksTitle" Text="Checks" FontWeight="SemiBold" Margin="0,16,0,4" />
+                <ScrollViewer Grid.Row="2" x:Name="ChecksPanel" VerticalScrollBarVisibility="Auto">
                     <ItemsControl x:Name="ChecksList">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>

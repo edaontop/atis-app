@@ -20,6 +20,9 @@ public partial class MainWindow : Window
 
     static readonly Brush Green = Brush("#1B7F4B"), Amber = Brush("#9A6200"), Red = Brush("#B3261E"), Gray = Brush("#5B6670");
 
+    /// <summary>Started with --dev: shows checks, test data and failures, and writes the log. Pilots get the simple window.</summary>
+    static readonly bool Developer = Environment.GetCommandLineArgs().Contains("--dev");
+
     readonly HttpClient http = WebSource.CreateClient();
     readonly TestSimulator simulator = new();
     readonly SpeakerOutput output = new(Random.Shared.NextDouble);
@@ -36,6 +39,17 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        if (Developer)
+        {
+            Title = "ATIS (developer)";
+            PanelTitle.Text = "Test aircraft";
+            PanelNote.Text = "Works without a flight simulator";
+        }
+        else
+        {
+            foreach (var e in new UIElement[] { DevData, DevPosition, LogButton, ChecksTitle, ChecksPanel }) e.Visibility = Visibility.Collapsed;
+            Height = 560;
+        }
         ScenarioBox.ItemsSource = new object[] { "Live, real data" }.Concat(TestScenario.All).ToList();
         ScenarioBox.SelectedIndex = 0;
         NetworkBox.ItemsSource = new[] { "VATSIM", "IVAO", "None" };
@@ -74,7 +88,7 @@ public partial class MainWindow : Window
         var client = scenario != null && simulator.Airport is { } a ? scenario.CreateClient(a) : http;
         session = new AtisSession(database, new AirportReporter(new WebSource(client)), new AtisDecider(new LandingHistory(), new AtisGenerator()), output)
         {
-            Decided = (report, decision) =>
+            Decided = !Developer ? null : (report, decision) =>
             {
                 try { log.Add(report, decision, DateTime.UtcNow, scenario); logProblem = ""; }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { logProblem = "Log not saved: " + e.Message; }
@@ -128,9 +142,22 @@ public partial class MainWindow : Window
         if (FrequencyBox.Items.Count == 0) { Show("SILENT", Gray, simulator.Airport.Name, "This airport has no known ATIS frequency."); return; }
         var s = session!.Status;
         if (s.Airport == null) { Show("OUT OF RANGE", Gray, simulator.Airport.Name, "Come closer or climb."); return; }
-        if (s.Decision is not { } d) { Show("CHECKING", Gray, s.Airport.Name, s.Problems.Count > 0 ? string.Join(" ", s.Problems) : "Comparing the sources."); return; }
+        if (s.Decision is not { } d) { Show("CHECKING", Gray, s.Airport.Name, Developer && s.Problems.Count > 0 ? string.Join(" ", s.Problems) : "Comparing the sources."); return; }
 
         var (badge, color) = d.Outcome switch { Outcome.Real => ("REAL ATIS", Green), Outcome.Generated => ("GENERATED, NOT REAL", Amber), _ => ("SILENT", Gray) };
+        if (!Developer)
+        {
+            string text = d.Outcome switch
+            {
+                Outcome.Real => $"Real-world ATIS, issued at {d.Time:HH:mm}Z.",
+                Outcome.Generated => $"No usable real ATIS, so this one is made from the weather report of {d.Time:HH:mm}Z.",
+                _ => d.Reason
+            };
+            // The pilot must know when a controller's ATIS is the valid one
+            if (d.Outcome != Outcome.Silent && d.Checks[0].Result == CheckResult.Failed) text += " A controller broadcasts another ATIS on the network, and that one applies.";
+            Show(badge, color, s.Airport.Name, text, text: d.Text);
+            return;
+        }
         string source = d.Time is { } t ? $"{d.Source}, {t:HH:mm}Z   Signal {s.Signal:P0}" : "";
         Show(badge, color, s.Airport.Name, d.Reason, string.Join("   ", new[] { source, logProblem }.Concat(s.Problems).Where(x => x.Length > 0)), d.Text, d.Checks);
     }

@@ -43,6 +43,18 @@ Názvy letišť se čtou tak, jak se používají na rádiu (LKPR = Ruzyně, ne 
 
 Přeměření: `dotnet run --project tools/AirportInfo -- --coverage`
 
+## Přesnost dráhy (změřeno 27. 12. 2026 večer, 66 letišť v USA)
+
+Appka dráhu odhadla sama a výsledek se porovnal se skutečným ATIS. "Směr" znamená správný směr přistání, ale třeba jinou z rovnoběžných drah.
+
+| Způsob | Přesně | Směr |
+|---|---|---|
+| appka po 15 minutách sledování letadel | 88 % | 92 % |
+| appka hned po naladění (jeden pohled na letadla) | 73 % | 76 % |
+| jen podle větru | 50 % | 67 % |
+
+Jedno měření za jednoho počasí. Zopakovat za silného větru a ráno, teprve potom měnit pravidla. Mimo USA není s čím porovnat.
+
 ## Nastavení pro uživatele
 
 - **Když je ATIS online na síti:** mlčet (výchozí) / přehrát i tak. Při přehrání jasně ukázat, že na síti platí ATIS řídícího.
@@ -125,6 +137,9 @@ Hotovo, když u každého letiště řekne "reálný / generovaný / ticho" a pr
 
 ### 6. Zkušební režim bez simulátoru
 - [x] okno se zkušebním letadlem: letiště, frekvence, vzdálenost, výška, hlasitost, přílet k letišti
+- [x] 12 zkušebních scénářů s předem daným správným výsledkem
+- [x] deník rozhodnutí v počítači: odkazy na zdroje, jejich původní odpovědi, kontroly a výsledek
+- [x] `publish.ps1` sestaví appku do jednoho souboru
 - [x] měření přesnosti: `dotnet run --project tools/AirportInfo -- --accuracy`
 
 Hotovo, když jde celá appka vyzkoušet bez MSFS.
@@ -137,6 +152,7 @@ Hotovo, když jde celá appka vyzkoušet bez MSFS.
 
 ### 8. Okno
 - [x] letiště, frekvence, text, zdroj, čas, výsledek kontrol
+- [x] pilot vidí jen letiště, text a jestli je ATIS reálný; kontroly, zkušební data a deník jsou v režimu vývojáře (`--dev`)
 - [ ] nastavení: hlas, hlasitost, šum
 
 ### 9. Zkouška

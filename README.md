@@ -17,7 +17,9 @@ Needs Windows and the .NET 10 SDK.
 
 ```powershell
 dotnet test
-dotnet run --project src/AtisApp
+dotnet run --project src/AtisApp                      # what pilots see
+dotnet run --project src/AtisApp -- --dev             # test aircraft, test scenarios, checks and the decision log
+./publish.ps1                                         # one file, dist/AtisApp.exe
 dotnet run --project tools/AirportInfo -- LKPR KJFK   # what every source says, and the decision
 dotnet run --project tools/AirportInfo -- --audit       # check all airports in the world
 dotnet run --project tools/AirportInfo -- --accuracy 15 # compare our runway with the real US ATIS
