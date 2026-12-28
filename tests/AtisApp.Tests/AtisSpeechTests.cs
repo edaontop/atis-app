@@ -41,6 +41,7 @@ public class AtisSpeechTests
     [InlineData("X 00000KT 10SM CLR CLR A3037", "visibility one zero, sky clear, altimeter")]
     [InlineData("X. CRANE 222' TWY B11 CLSD. BRAKING 80 PCT. CLIMB 3,500 FT", "crane two two two feet taxiway Bravo one one closed. Braking eight zero percent. Climb three thousand five hundred feet")]
     [InlineData("X 00000KT UP OVC025 A2956", "wind calm, unknown precipitation, ceiling")]
+    [InlineData("X 17026G50KT 2SM +TSRA SQ FEW020 A2968", "heavy thunderstorm, rain, squalls, few")]
     public void Reads_like_a_controller(string atis, string expected)
     {
         Assert.Contains(expected, AtisSpeech.ToSpeech(atis, "Test airport"), StringComparison.OrdinalIgnoreCase);

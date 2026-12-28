@@ -39,7 +39,7 @@ public partial class AtisGenerator
 
     /// <summary>Codes in the report that mean something but are not read, for example a misspelled cloud.</summary>
     public static IEnumerable<string> NotUnderstood(string metar) => CurrentWeather(metar).Split(' ', StringSplitOptions.RemoveEmptyEntries)
-        .Where(t => !Harmless().IsMatch(t) && Weather(t).Length == 0);
+        .Where(t => !Harmless().IsMatch(t) && (VariableDirection().IsMatch(t) ? !Weather(metar).Contains(t) : Weather(t).Length == 0));
 
     public static char LetterIn(string text) => text.Split(" INFO ")[1][0];
 

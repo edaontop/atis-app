@@ -70,6 +70,14 @@ public class DecisionTests
     const string GoodText = "KTST ATIS INFO P 2050Z. RWY IN USE 24R. 24010G20KT VIS 9000M FEW040 M01/M05 Q1016. ACK INFO P ON FIRST CTC.";
     static string? Guard(string text, string? speech = null) => AtisGuard.CheckGenerated(text, speech ?? AtisSpeech.ToSpeech(text, ""), Report("24010G20KT 9000 FEW040 M01/M05 Q1016 TEMPO 30030KT 0500 FG"), Field, ["24R"]);
 
+    [Fact]
+    public void Variable_direction_is_read()
+    {
+        var d = Decide(metar: Report("28008KT 250V310 9999 NSC 20/10 Q1014"));
+        Assert.Contains("250V310", d.Text);
+        Assert.DoesNotContain(d.Parts, p => p.Name == "Part of the METAR");
+    }
+
     [Fact] public void Variable_direction_without_a_wind_is_left_out() => Assert.DoesNotContain("200V010", Decide(metar: Report("28004KYT 200V010 7000 NSC 34/10 Q1014")).Text);
 
     [Fact] public void Guard_lets_a_correct_text_through() => Assert.Null(Guard(GoodText));

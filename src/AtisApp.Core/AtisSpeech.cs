@@ -118,7 +118,7 @@ public static class AtisSpeech
         for (string last = ""; last != t;)
         {
             last = t;
-            t = Regex.Replace(t, @"(?<=(?:wind|visibility|visual range)[^.]*, ) *([A-Z]{2,9})(?![^\s.])", m => WeatherWords(m.Groups[1].Value) is { } w ? w + ", " : m.Value);
+            t = Regex.Replace(t, @"(?<=(?:wind|visibility|visual range)[^.]*(?:, |[-+][A-Z]{2,8} )) *([A-Z]{2,9})(?![^\s.])", m => WeatherWords(m.Groups[1].Value) is { } w ? w + ", " : m.Value);
         }
         t = Regex.Replace(t, @"(?<!\S)([-+]?)([A-Z]{2,10})(?![^\s.])", m =>
         {
