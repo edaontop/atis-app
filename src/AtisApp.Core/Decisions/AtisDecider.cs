@@ -116,7 +116,7 @@ public partial class AtisDecider(LandingHistory history, AtisGenerator generator
         bool ils = runway.Runways.Count > 0 && runway.Runways.All(name => airport.Runways.Any(r => r.Name == name && r.HasIls));
         bool sameRunway = earlier != null && runway.Runways.Count > 0 && RunwayPicker.FindInText(earlier.Text) is var old && runway.Runways.All(r => old.Any(o => RunwayPicker.Matches(o, r)));
         string? approach = sameRunway && RunwayPicker.FindApproach(earlier!.Text) is { } known ? known : ils ? "ILS" : null;
-        string text = generator.Write(metar, runway, approach);
+        string text = generator.Write(metar, runway, approach, airport.Variation, askToReport: !controllerDecides);
         if (AtisGuard.CheckGenerated(text, AtisSpeech.ToSpeech(text, ""), metar, airport, runway.Runways) is { } invented)
         {
             Add("Nothing is invented", false, invented);
@@ -124,9 +124,13 @@ public partial class AtisDecider(LandingHistory history, AtisGenerator generator
         }
         Add("Nothing is invented", true, "read back and compared with the METAR");
         var parts = new List<Part> { new("Weather", Origin.Verified, $"official METAR of {metar.Time:HH:mm}Z{(metar.Second != null ? ", the same in two sources" : "")}") };
-        string weather = AtisGenerator.Weather(metar.Text);
+        string weather = AtisGenerator.Weather(metar.Text, airport.Variation);
+        if (wind?.Direction is { } trueWind && WeatherValues.FindWind(weather)?.Direction is { } magneticWind && trueWind != magneticWind)
+            parts.Add(new("Wind direction", Origin.Verified, $"{trueWind:000} true in the METAR, {magneticWind:000} magnetic on the radio"));
         foreach (var (name, reported) in new[] { ("Wind", WeatherValues.FindWind(weather) != null), ("Visibility", HasVisibility().IsMatch(weather)), ("Temperature", HasTemperature().IsMatch(weather)), ("Pressure", WeatherValues.FindPressure(weather) != null) })
             if (!reported) parts.Add(new(name, Origin.Missing, "not in the METAR"));
+        var notUnderstood = AtisGenerator.NotUnderstood(metar.Text).ToList();
+        if (notUnderstood.Count > 0) parts.Add(new("Part of the METAR", Origin.Missing, "not read: " + string.Join(" ", notUnderstood)));
         parts.Add(runway.Basis == RunwayBasis.None ? new("Runway", Origin.Missing, runway.Reason)
             : new("Runway " + string.Join(", ", runway.Runways), runway.Seen ? Origin.Verified : Origin.Estimated, (runway.Seen ? "" : "from ") + runway.Reason));
         if (approach != null) parts.Add(new(approach + " approach", Origin.Estimated, sameRunway && RunwayPicker.FindApproach(earlier!.Text) != null ? $"from the real ATIS of {earlier.Time:HH:mm}Z" : "the runway has an ILS, but the approach in use is not known"));
@@ -157,6 +161,7 @@ public partial class AtisDecider(LandingHistory history, AtisGenerator generator
         bool ok = add("Real ATIS is recent", now - atis.Time <= MaxAge, Age(atis.Time, now));
 
         var wind = WeatherValues.FindWind(atis.Text);
+        if (metarWind?.Direction is { } trueWind) metarWind = metarWind with { Direction = ((int)Math.Round(trueWind - airport.Variation) + 360) % 360 };   // an ATIS has magnetic directions
         bool? windAgrees = WindsAgree(wind, metarWind);
         ok &= add("Wind agrees with the METAR", windAgrees, $"{Show(wind)} / {Show(metarWind)}");
 

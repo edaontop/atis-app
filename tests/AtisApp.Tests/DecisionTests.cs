@@ -67,8 +67,10 @@ public class DecisionTests
         Assert.Contains(d.Parts, p => p is { Name: "Wind", Origin: Origin.Missing });
     }
 
-    const string GoodText = "KTST ATIS INFO P 2050Z. RWY IN USE 24R. 24010G20KT VIS 9000M FEW040 M01/M05 Q1016. ADVS YOU HAVE INFO P.";
+    const string GoodText = "KTST ATIS INFO P 2050Z. RWY IN USE 24R. 24010G20KT VIS 9000M FEW040 M01/M05 Q1016. ACK INFO P ON FIRST CTC.";
     static string? Guard(string text, string? speech = null) => AtisGuard.CheckGenerated(text, speech ?? AtisSpeech.ToSpeech(text, ""), Report("24010G20KT 9000 FEW040 M01/M05 Q1016 TEMPO 30030KT 0500 FG"), Field, ["24R"]);
+
+    [Fact] public void Variable_direction_without_a_wind_is_left_out() => Assert.DoesNotContain("200V010", Decide(metar: Report("28004KYT 200V010 7000 NSC 34/10 Q1014")).Text);
 
     [Fact] public void Guard_lets_a_correct_text_through() => Assert.Null(Guard(GoodText));
 
@@ -84,12 +86,12 @@ public class DecisionTests
     [InlineData("RWY IN USE 24R", "RWY IN USE 24L")]
     [InlineData("RWY IN USE 24R", "RWY IN USE 18")]
     [InlineData("2050Z", "2150Z")]
-    [InlineData("ADVS", "BIRD ACTIVITY. ADVS")]
+    [InlineData("ACK", "BIRD ACTIVITY. ACK")]
     public void Guard_stops_anything_that_is_not_in_the_sources(string right, string wrong) => Assert.NotNull(Guard(GoodText.Replace(right, wrong)));
 
     [Theory]
-    [InlineData("two four zero at one zero", "two four zero at one one")]
-    [InlineData("gusts two zero", "gusts two five")]
+    [InlineData("two four zero degrees, one zero", "two four zero degrees, one one")]
+    [InlineData("gusting two zero", "gusting two five")]
     [InlineData("temperature minus one", "temperature one")]
     [InlineData("one zero one six", "one zero one niner")]
     [InlineData("wind", "breeze")]
@@ -115,7 +117,8 @@ public class DecisionTests
         Assert.Equal("Weather=Verified, Runway 24R=Verified, ILS approach=Estimated, Letter P=Invented", Origins(Decide(airport: ils, landings: Landings(R24R, R24R))));
         Assert.Equal("Weather=Verified, Runway 24L=Estimated, Approach type=Missing, Letter P=Invented", Origins(Decide(airport: ils, landings: Landings(R24L))));
         Assert.Equal("Weather=Verified, Runway=Missing, Letter P=Invented", Origins(Decide(metar: Report("00000KT CAVOK 10/05 Q1016"))));
-        Assert.Contains("RWY IN USE 24R. ILS APCH.", Decide(airport: ils).Text);
+        Assert.Contains("ILS RWY 24R APCH IN USE. LDG RWY 24R. ADVS ON INITIAL CTC YOU HAVE INFO P.", Decide(airport: ils).Text);
+        Assert.Contains("Z. ILS APCH. RWY IN USE 24R. 24010KT", Decide(airport: ils, metar: Report("24010KT 9999 10/05 Q1016")).Text);
     }
 
     [Fact]
@@ -154,6 +157,13 @@ public class DecisionTests
     }
 
     [Fact]
+    public void Our_letter_is_not_reported_to_a_controller()
+    {
+        Assert.EndsWith("A3000.", Decide(controllers: [Tower]).Text);
+        Assert.EndsWith("Q1016.", Decide(controllers: [Tower], metar: Report("24010KT 9999 10/05 Q1016")).Text);
+    }
+
+    [Fact]
     public void Controller_without_atis_assigns_the_runway()
     {
         var d = Decide(real: Real(), controllers: [Tower]);
@@ -174,6 +184,45 @@ public class DecisionTests
         var d = new AtisDecider(new LandingHistory(), new AtisGenerator()).Decide(new AirportReport(Field, new NetworkAirport([], []), null, real, [], []), AtisKind.Combined, new DecisionOptions(), Now);
         Assert.EndsWith(expected, d.Text);
     }
+
+    static readonly Airport Boston = Field with { Icao = "KBOS", Lat = 42.36, Lon = -71.01 }, Seattle = Field with { Icao = "KSEA", Lat = 47.45, Lon = -122.31 };
+
+    [Fact]
+    public void Wind_is_magnetic_like_in_a_real_atis()
+    {
+        // The real ATIS of 27 December 2026 differed from the METAR by +20 in Boston and by -20 in Seattle (-15 before rounding)
+        Assert.Contains("25010KT 220V300", Decide(airport: Boston, metar: Report("24010KT 210V290 10SM 10/05 A3000")).Text);
+        Assert.Contains("35010KT", Decide(airport: Seattle, metar: Report("36010KT 10SM 10/05 A3000")).Text);
+        Assert.Contains("00000KT", Decide(airport: Boston, metar: Report("00000KT 10SM 10/05 A3000")).Text);
+        var arctic = Boston with { Runways = [new("16T", 0, 0, 160, 5000), new("34T", 0, 0, 340, 5000)] };
+        Assert.Contains("16010KT", Decide(airport: arctic, metar: Report("16010KT 10SM 10/05 A3000")).Text);
+        Assert.Contains(Decide(airport: Seattle).Parts, p => p.Name == "Wind direction" && p.Detail.StartsWith("240 true"));
+    }
+
+    [Fact]
+    public void Storms_from_the_remarks_are_read_in_the_US()
+    {
+        string text = Decide(metar: Report("24010KT 10SM CLR 10/05 A3000 RMK AO2 FRQ LTGICCG DSNT W-N SLP123 CB DSNT NW MOV E T01000050")).Text;
+        Assert.Contains("A3000. FRQ LTG DSNT W-N. CB DSNT NW. RWY IN USE", text);
+    }
+
+    [Theory]   // from the test values published with the model
+    [InlineData(2025, 28, 89, -121, -99.77)]
+    [InlineData(2025, 3, -50, -103, 27.96)]
+    [InlineData(2025.5, 69, 38, -144, 12.93)]
+    [InlineData(2025.5, 44, 33, -118, 11.1)]
+    [InlineData(2026, 47, -72, -22, -6.32)]
+    [InlineData(2026.5, 14, 0, 80, -3.1)]
+    [InlineData(2026.5, 12, -79, 115, -137.58)]
+    [InlineData(2027, 44, 22, 174, 6.46)]
+    [InlineData(2027, 61, 59, -77, -16.48)]
+    [InlineData(2027.5, 60, 27, 65, 1.85)]
+    [InlineData(2028, 49, 20, 167, 5.1)]
+    [InlineData(2028, 21, 6, -32, -14.34)]
+    [InlineData(2028.5, 39, -65, -88, 29.45)]
+    [InlineData(2028.5, 65, 48, 148, -9.55)]
+    public void Magnetic_model_matches_its_published_values(double year, double km, double lat, double lon, double expected) =>
+        Assert.Equal(expected, Magnetic.Declination(lat, lon, new DateTime(2025, 1, 1).AddDays((year - 2025) * 365.25), km), 0.011);
 
     static RunwayChoice Pick(string wind, params RunwayEnd[] landings)
         => RunwayPicker.Pick(Field, landings.GroupBy(r => r.Name).ToDictionary(g => g.Key, g => g.Count()), WeatherValues.FindWind(wind));

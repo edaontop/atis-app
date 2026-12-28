@@ -8,6 +8,8 @@ using AtisApp.Core.Sources;
 
 // AirportInfo --coverage                how many airports in the world the app can serve right now
 // AirportInfo --audit                   checks every live US ATIS and writes one for every airport in the world
+// AirportInfo --history <hours> [seed]   writes an ATIS from every report of random hours since 2023 and checks it
+// AirportInfo --soak <hours>            checks the live sources at random times
 // AirportInfo --flightgear <folder>     rebuilds our extract of the FlightGear data
 // AirportInfo --accuracy [minutes]      watches US traffic, writes our own ATIS and compares it with the real one
 // AirportInfo [--ivao] LKPR KJFK ...    prints what every source says about the airports
@@ -21,6 +23,8 @@ string folder = Path.Combine(Path.GetTempPath(), "AtisApp", "airports");
 var database = await AirportDatabase.LoadAsync(http, folder);
 var decider = new AtisDecider(new LandingHistory(), new AtisGenerator());
 if (args[0] == "--audit") { await Audit(); return 0; }
+if (args[0] == "--history") { await TestHistory(int.Parse(args[1]), args.Length > 2 ? int.Parse(args[2]) : 1); return 0; }
+if (args[0] == "--soak") { await Soak(double.Parse(args[1])); return 0; }
 if (args[0] == "--accuracy") { await Accuracy(args.Length > 1 ? int.Parse(args[1]) : 12); return 0; }
 if (args[0] == "--flightgear") { await ExtractFlightGear(args[1]); return 0; }
 if (args[0] == "--coverage") { await PrintCoverage(); return 0; }
@@ -110,42 +114,100 @@ async Task Audit()
     Console.WriteLine($"Real ATIS: {passed} of {real.Count} passed\n");
 
     var decoded = await DecodedByWeatherService();
-    int compared = 0, broken = 0, caught = 0;
+    var test = new TextTest(decider);
+    int compared = 0;
     var differences = new List<string>();
-    var random = new Random(1);
-    var outcomes = new Dictionary<string, int>();
-    var leftovers = new Dictionary<string, int>();
     foreach (var airport in database.All.Where(a => metars.ContainsKey(a.Icao)))
     {
-        var d = decider.Decide(new AirportReport(airport, nobody, metars.GetValueOrDefault(airport.Icao), [], null, []), AtisKind.Combined, new DecisionOptions(), now);
-        string key = d.Outcome == Outcome.Silent ? d.Reason : d.Text.Contains("RWY") && true ? "Generated with runway" : "Generated without runway";
-        outcomes[key] = outcomes.GetValueOrDefault(key) + 1;
-        if (d.Outcome == Outcome.Silent) { if (!d.Reason.Contains("too old")) Console.WriteLine($"  {airport.Icao}: {d.Reason}  {metars[airport.Icao].Text}"); continue; }
-        // Left-over digits or a missing part mean the text would be read wrongly
-        string speech = AtisSpeech.ToSpeech(d.Text, "airport");
         var metar = metars[airport.Icao];
-        if (decoded.TryGetValue((airport.WeatherStation != null && metar.Source.Contains("station") ? airport.WeatherStation : airport.Icao, metar.Time), out var truth))
-        {
-            compared++;
-            if (Difference(speech, truth, metar.Text) is { } wrong) differences.Add($"{airport.Icao}: {wrong}  {metar.Text}");
-        }
-        // Change one digit of the finished text. The guard must notice every time.
-        var digits = Enumerable.Range(0, d.Text.IndexOf(" ADVS ")).Where(i => char.IsDigit(d.Text[i]) && i > d.Text.IndexOf(" INFO ")).ToList();
-        int at = digits[random.Next(digits.Count)];
-        string bad = d.Text[..at] + (char)('0' + (d.Text[at] - '0' + random.Next(1, 10)) % 10) + d.Text[(at + 1)..];
-        var runways = Regex.Match(d.Text, @"RWY IN USE ([^.]+)\.") is { Success: true } used ? used.Groups[1].Value.Split(" AND ") : [];
-        broken++;
-        if (AtisGuard.CheckGenerated(bad, AtisSpeech.ToSpeech(bad, ""), metar, airport, runways) != null) caught++;
-        else Console.WriteLine($"  NOT CAUGHT {d.Text}\n          -> {bad}\n             {metar.Text}");
-        foreach (Match m in Regex.Matches(speech, @"\S*\d\S*")) leftovers["digits: " + m.Value] = leftovers.GetValueOrDefault("digits: " + m.Value) + 1;
-        foreach (string part in new[] { "wind", "temperature", "visibility|cav okay", "altimeter|q n h" })
-            if (!Regex.IsMatch(speech, part, RegexOptions.IgnoreCase)) leftovers["no " + part] = leftovers.GetValueOrDefault("no " + part) + 1;
+        if (test.Run(airport, metar, now) is not { } speech) continue;
+        if (!decoded.TryGetValue((airport.WeatherStation != null && metar.Source.Contains("station") ? airport.WeatherStation : airport.Icao, metar.Time), out var truth)) continue;
+        compared++;
+        if (Difference(speech, truth, metar.Text, airport.Variation) is { } wrong) differences.Add($"{airport.Icao}: {wrong}  {metar.Text}");
     }
+    test.Print();
     Console.WriteLine($"Compared with the numbers of the weather service: {compared} airports, {differences.Count} differ");
     foreach (string x in differences.Take(15)) Console.WriteLine("  " + x);
-    Console.WriteLine($"Broken on purpose: {broken}, stopped by the guard: {caught}\n");
-    foreach (var o in outcomes) Console.WriteLine($"{o.Value,6}  {o.Key}");
-    foreach (var l in leftovers.OrderByDescending(l => l.Value).Take(15)) Console.WriteLine($"{l.Value,6}  {l.Key}");
+
+    // The magnetic model against the runway names, which are painted by the magnetic direction
+    var off = database.All.Where(a => metars.ContainsKey(a.Icao) && a.Variation != 0 && a.Runways.Count > 0)
+        .Select(a => (a.Icao, Off: a.Runways.Where(r => int.TryParse(r.Name[..Math.Min(2, r.Name.Length)], out _)).Select(r => RunwayPicker.Angle(r.TrueHeading - a.Variation, int.Parse(r.Name.TrimEnd('L', 'R', 'C')) * 10)).DefaultIfEmpty(0).Min())).ToList();
+    Console.WriteLine($"Runway names agree with the magnetic model within 10 degrees: {off.Count(o => o.Off <= 10)} of {off.Count}. Others: {string.Join(", ", off.Where(o => o.Off > 10).Take(25).Select(o => $"{o.Icao} {o.Off:F0}"))}");
+}
+
+// Every report of random hours from the archive of Iowa State University
+async Task TestHistory(int hours, int seed)
+{
+    var random = new Random(seed);
+    var test = new TextTest(decider);
+    var served = new HashSet<string>();
+    var byStation = database.All.Where(a => a.WeatherStation != null).ToLookup(a => a.WeatherStation!);
+    var first = new DateTime(2023, 1, 1);
+    for (int i = 0; i < hours; i++)
+    {
+        var hour = first.AddHours(random.Next((int)(DateTime.UtcNow.AddDays(-2) - first).TotalHours));
+        string text;
+        try { text = await http.GetStringAsync($"https://mesonet.agron.iastate.edu/cgi-bin/request/metars.py?valid={hour:yyyyMMddHH}"); }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { Console.WriteLine($"  {hour:yyyy-MM-dd HH}Z: {e.Message}"); await Task.Delay(30000); continue; }
+        int before = test.Written, silent = test.Silent;
+        foreach (string line in text.Split('\n').Distinct())
+        {
+            if (line.Length < 12 || MetarSource.Parse(line, line[..4], "archive", hour.AddHours(1)) is not { } metar) continue;
+            var airport = database.Find(metar.Icao) ?? byStation[metar.Icao].FirstOrDefault();
+            if (airport != null && test.Run(airport, metar with { Icao = airport.Icao }, metar.Time.AddMinutes(5)) != null) served.Add(airport.Icao);
+        }
+        Console.WriteLine($"  {hour:yyyy-MM-dd HH}Z: {test.Written - before} written, {test.Silent - silent} refused, {served.Count} different airports so far");
+        await Task.Delay(4000);   // a free university service
+    }
+    test.Print();
+}
+
+// Live sources at random times. Prints only what is new.
+async Task Soak(double hours)
+{
+    var random = new Random();
+    var end = DateTime.UtcNow.AddHours(hours);
+    var known = new HashSet<string>();
+    void Report(string kind, string text) { if (known.Add(kind + text)) Console.WriteLine($"  {DateTime.UtcNow:HH:mm}Z {kind}: {text}"); }
+    int real = 0, played = 0, generated = 0, refused = 0;
+    while (true)
+    {
+        try
+        {
+            var metars = await AllMetars();
+            var now = DateTime.UtcNow;
+            var test = new TextTest(decider);
+            foreach (var airport in database.All.Where(a => metars.ContainsKey(a.Icao))) test.Run(airport, metars[airport.Icao], now);
+            generated += test.Written; refused += test.Silent;
+            foreach (string p in test.Problems) Report("generated", p);
+
+            var texts = RealAtisSource.Parse(await http.GetStringAsync("https://atis.info/api/all"), now).ToList();
+            // atis.guru is a small site, so only three airports each time
+            var busy = metars.Keys.Where(k => k[0] is not ('K' or 'C' or 'P') && database.Find(k) is { } a && a.Frequencies.Count > 0 && a.Runways.Any(r => r.LengthFeet > 8000)).ToList();
+            for (int i = 0; i < 3; i++)
+            {
+                texts.AddRange(await new AtisGuru(new WebSource(http)).GetAsync(busy[random.Next(busy.Count)]));
+                await Task.Delay(5000);
+            }
+            foreach (var a in texts)
+            {
+                if (database.Find(a.Icao) is not { } airport) continue;
+                real++;
+                var d = decider.Decide(new AirportReport(airport, new NetworkAirport([], []), metars.GetValueOrDefault(a.Icao), [a], null, []), a.Kind, new DecisionOptions(), now);
+                if (d.Outcome == Outcome.Real)
+                {
+                    played++;
+                    foreach (string odd in TextTest.Odd(AtisSpeech.ToSpeech(a.Text, ""))) Report("odd word", $"{odd}  ({a.Icao})");
+                }
+                else foreach (var c in d.Checks.Where(c => c.Result == CheckResult.Failed && !c.Name.Contains("recent"))) Report("real refused", $"{a.Icao} {c.Name} [{c.Detail}] {a.Text[..Math.Min(140, a.Text.Length)]}");
+            }
+            Console.WriteLine($"{DateTime.UtcNow:MM-dd HH:mm}Z totals: {generated} written, {refused} refused, {real} real ATIS, {played} good enough to play");
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException) { Console.WriteLine($"{DateTime.UtcNow:HH:mm}Z {e.Message}"); }
+        var pause = TimeSpan.FromMinutes(10 + random.Next(30));
+        if (DateTime.UtcNow + pause > end) return;
+        await Task.Delay(pause);
+    }
 }
 
 // The weather service publishes its own reading of every report, made by other software
@@ -160,7 +222,7 @@ async Task<Dictionary<(string, DateTime), string[]>> DecodedByWeatherService()
 }
 
 // Compares what is said with those numbers
-static string? Difference(string speech, string[] truth, string metar)
+static string? Difference(string speech, string[] truth, string metar, double variation)
 {
     string[] names = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "niner"];
     string N = $"((?:minus )?(?:(?:{string.Join('|', names)}) ?)+)";
@@ -177,9 +239,9 @@ static string? Difference(string speech, string[] truth, string metar)
     double knots = metar.Contains("MPS") ? 1.94384 : 1;
     if (Far(Said("temperature #"), True(2), 1)) return $"temperature {Said("temperature #")} / {truth[2]}";
     if (Far(Said("dew point #"), True(3), 1)) return $"dew point {Said("dew point #")} / {truth[3]}";
-    if (Far(Said("wind # ?at #"), True(4), 5)) return $"wind direction {Said("wind # ?at #")} / {truth[4]}";
-    if (Far(Said("wind (?:variable|#) ?at #", 2) * knots, True(5), 1)) return $"wind speed {Said("wind (?:variable|#) ?at #", 2)} / {truth[5]}";
-    if (Far(Said("gusts #") * knots, True(6), 1)) return $"gusts {Said("gusts #")} / {truth[6]}";
+    if (Said("wind #(?:at|degrees,) #") is { } direction && True(4) is { } trueDirection && RunwayPicker.Angle(direction, trueDirection - variation) > 5.01) return $"wind direction {direction} / {truth[4]} - {variation:F1}";
+    if (Far(Said("wind (?:variable|#),? ?(?:at|degrees,)? ?#", 2) * knots, True(5), 1)) return $"wind speed {Said("wind (?:variable|#),? ?(?:at|degrees,)? ?#", 2)} / {truth[5]}";
+    if (Far(Said("gust(?:s|ing) #") * knots, True(6), 1)) return $"gusts {Said("gust(?:s|ing) #")} / {truth[6]}";
     if (Far(Said("altimeter #") / 100, True(8), 0.02)) return $"altimeter {Said("altimeter #")} / {truth[8]}";
     if (Far(Said("q n h #"), True(8) * 33.8639, 1)) return $"pressure {Said("q n h #")} / {truth[8]}";
     return null;

@@ -8,6 +8,9 @@ namespace AtisApp.Core;
 /// <summary>Turns abbreviated ATIS text into the words a controller would say.</summary>
 public static class AtisSpeech
 {
+    // More patterns than .NET remembers by default, and preparing them again each time is slow
+    static AtisSpeech() { Regex.CacheSize = Math.Max(Regex.CacheSize, 200); }
+
     static readonly string[] Digits = { "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "niner" };
     static readonly string[] Letters = ("Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel India Juliett Kilo Lima Mike " +
         "November Oscar Papa Quebec Romeo Sierra Tango Uniform Victor Whiskey X-ray Yankee Zulu").Split(' ');
@@ -36,8 +39,13 @@ public static class AtisSpeech
         {"TRSN","transition"},{"TRM","terminal"},{"STD","standard"},{"SQK","squawk"},{"SPD","speed"},{"RGT","right"},{"RBCK","readback"},
         {"PCT","percent"},{"ACK","acknowledge"},{"RCPT","receipt"},{"COND","condition"},{"RWYCC","runway condition code"},{"WS","wind shear"},{"TURB","turbulence"},
         {"SIGWX","significant weather"},{"WND","wind"},{"MNM","minimum"},{"MAX","maximum"},{"CLD","clouds"},{"DEG","degrees"},{"KT","knots"},{"VRB","variable"},
-        {"GLS","g l s"},{"NDB","n d b"},{"REP","report"},{"INFORM","inform"},{"RUZYNE","roozinyeh"},{"FEW","few clouds"},{"SCT","scattered"},{"BKN","broken"},{"OVC","overcast"},
+        {"GLS","g l s"},{"NDB","n d b"},{"REP","report"},{"INFORM","inform"},{"RUZYNE","roozinyeh"},{"LTG","lightning"},{"KM","kilometers"},{"PRCT","percent"},{"TFC","traffic"},{"CD","clearance delivery"},{"DP","departure procedure"},{"SFL","sequenced flashing lights"},{"RCC","runway condition code"},{"RWSL","runway status lights"},{"NW","northwest"},{"NE","northeast"},{"SW","southwest"},{"SE","southeast"},{"ARVNG","arriving"},{"ELEV","elevation"},{"OBST","obstacle"},{"PRESD","pressurized"},{"WIP","work in progress"},{"MAINT","maintenance"},{"OCNL","occasional"},{"FRQ","frequent"},{"CONS","continuous"},{"DSNT","distant"},{"OHD","overhead"},{"ALQDS","all quadrants"},{"CB","cumulonimbus"},{"TCU","towering cumulus"},{"FEW","few clouds"},{"SCT","scattered"},{"BKN","broken"},{"OVC","overcast"},
         {"VISL","visual"},{"ARRL","arrival"},{"PRI","primary"},{"SRY","secondary"},{"HLDG","holding"},{"FST","first"},{"VFR","v f r"},{"IFR","i f r"},{"UTC","u t c"},{"CLR","clearance"},{"SFC","surface"},{"NMRS","numerous"},{"DPNDNT","dependent"},{"CNVGG","converging"},{"CTL","control"},{"SIMULAPP","simultaneous approaches"}
+    };
+
+    static readonly Dictionary<string, string> Compass = new Dictionary<string, string>
+    {
+        {"N","north"},{"NE","northeast"},{"E","east"},{"SE","southeast"},{"S","south"},{"SW","southwest"},{"W","west"},{"NW","northwest"}
     };
 
     static readonly Dictionary<string, string> Phenomena = new Dictionary<string, string>
@@ -92,7 +100,11 @@ public static class AtisSpeech
 
         t = Regex.Replace(t, @"\b(FEW|SCT|BKN|OVC) (\d{3,5})(?: ?(M|FT))?\b", m => Words[m.Groups[1].Value] + " " + Amount(m.Groups[2].Value) + (m.Groups[3].Value == "M" ? " meters" : m.Groups[3].Success ? " feet" : "") + ", ");
         t = Regex.Replace(t, @"\b(\d{4})Z", m => Say(m.Groups[1].Value) + " zulu. ");
-        t = Regex.Replace(t, @"\b(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?(?:KT|(MPS))\b(?: (\d{3})V(\d{3})\b)?", Wind);
+        // Outside North America: "two four zero degrees, one zero knots" and cloud heights without the word ceiling
+        bool icao = Regex.IsMatch(t, @"\bQ\d{4}\b|\bQNH\b|\bCAVOK\b|\bVIS \d+K?M\b|\d MPS\b|\dMPS\b");
+        t = Regex.Replace(t, @"\b((?:(?:OCNL|FRQ|CONS) )?(?:LTG|CB|TCU)) (DSNT|OHD|VC)((?: AND| ALQDS|[ -](?:N|NE|E|SE|S|SW|W|NW)\b)*)", m =>
+            m.Groups[1].Value + " " + m.Groups[2].Value + Regex.Replace(m.Groups[3].Value.Replace("-", " through "), @"\b[NESW]{1,2}\b", d => Compass[d.Value]));
+        t = Regex.Replace(t, @"\b(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?(?:KT|(MPS))\b(?: (\d{3})V(\d{3})\b)?", m => Wind(m, icao));
         t = Regex.Replace(t, @"\bCAVOK\b", "cav okay, ");
         t = Regex.Replace(t, @"\bVIS 10KM\b", "visibility one zero kilometers or more, ");
         t = Regex.Replace(t, @"\bVIS (\d{1,2})KM\b", m => "visibility " + Say(m.Groups[1].Value) + " kilometers, ");
@@ -101,14 +113,23 @@ public static class AtisSpeech
             (m.Groups[2].Length > 0 ? Side(m.Groups[2].Value) : "") + ", " + m.Groups[3].Value.ToLowerInvariant() + Amount(m.Groups[4].Value) + (m.Groups[5].Value == "M" ? " meters, " : " feet, "));
         t = Regex.Replace(t, @"(?<!\S)9999(?=[ .])(?! ?(?:FT|FEET))", "visibility one zero kilometers or more, ");
         t = Regex.Replace(t, @"(?<!\S)M?(?:(\d{1,2}) )?(\d{1,2})(?:/(\d{1,2}))?SM\b", Visibility);
-        t = Clouds(t);
-        t = Regex.Replace(t, @"(?<!\S)([-+]?)([A-Z]{2,10})(?!\S)", m =>
+        t = Clouds(t, icao);
+        // Right after the visibility even short codes like "IC" or "UP" are weather
+        for (string last = ""; last != t;)
+        {
+            last = t;
+            t = Regex.Replace(t, @"(?<=(?:wind|visibility|visual range)[^.]*, ) *([A-Z]{2,9})(?![^\s.])", m => WeatherWords(m.Groups[1].Value) is { } w ? w + ", " : m.Value);
+        }
+        t = Regex.Replace(t, @"(?<!\S)([-+]?)([A-Z]{2,10})(?![^\s.])", m =>
         {
             string? w;
             if (m.Groups[1].Length > 0 || m.Groups[2].Length >= 4) w = WeatherWords(m.Value);
             else Weather.TryGetValue(m.Groups[2].Value, out w);
             return w == null ? m.Value : w + ", ";
         });
+        t = Regex.Replace(t, @"\bNSC\b", "no significant clouds, ");
+        t = Regex.Replace(t, @"\bNCD\b", "no clouds detected, ");
+        t = Regex.Replace(t, @"(?<=[,.] )\s*(?:(?:CLR|SKC)\b *)+", " sky clear, ");
         t = Regex.Replace(t, @"(?<!\S)(?<!\b(?:RWYS?|RYS?|RUNWAYS?) )(M?\d{2})/(M?\d{2})(?![\dLRC])", m =>
             "temperature " + Temperature(m.Groups[1].Value) + ", dew point " + Temperature(m.Groups[2].Value) + ", ");
         t = Regex.Replace(t, @"\bA(\d{4})\b", m => "altimeter " + Say(m.Groups[1].Value) + ". ");
@@ -135,6 +156,10 @@ public static class AtisSpeech
         t = Regex.Replace(t, @"\b(\d+)(FT|NM)\b", "$1 $2");
 
         t = Regex.Replace(t, @"\bR-?NAV(?:[ /]\(?GPS\)?)?(?=\W)", "RNAV").Replace("/", " ");   // charted as "RNAV (GPS)", spoken "R-nav"
+        // Free text of real ATIS: "B11", "222'", "3000M"
+        t = Regex.Replace(t, @"(\d)'(?!\w)", "$1 feet");
+        t = Regex.Replace(t, @"\b(\d{3,4})M\b", "$1 meters");
+        t = Regex.Replace(t, @"(?<=[A-Z])(?=\d)|(?<=\d)(?=[A-Z])", " ");
         t = Regex.Replace(t, @"\b[A-Z]+\b", m =>
         {
             string? w;
@@ -143,7 +168,9 @@ public static class AtisSpeech
             // An unknown word without vowels cannot be pronounced, so spell it
             return Regex.IsMatch(m.Value, "[AEIOUY]") ? m.Value.ToLowerInvariant() : string.Join(" ", m.Value.ToLowerInvariant().ToCharArray());
         });
-        t = Regex.Replace(t, @"(?<![\d,.])\d(?![\d,.]\d|\d)", m => Say(m.Value));
+        t = Regex.Replace(t, @"(?<=\d),(?=\d{3}\b)", "");
+        t = Regex.Replace(t, @"(?<=\d)\.(?=\d)", " point ");
+        t = Regex.Replace(t, @"\d+", m => " " + Number(m.Value) + " ");
 
         t = Regex.Replace(t, @"\s+([.,])", "$1");
         t = Regex.Replace(t, @"[.,\s]*\.[.,\s]*", ". ");
@@ -167,6 +194,10 @@ public static class AtisSpeech
         return Say((n / 1000).ToString()) + " thousand" + (n % 1000 > 0 ? " " + Digits[n % 1000 / 100] + " hundred" : "");
     }
 
+    /// <summary>100 is "one hundred", 3500 "three thousand five hundred", anything else digit by digit.</summary>
+    static string Number(string digits) =>
+        digits[0] == '0' || digits.Length is < 3 or > 5 || !digits.EndsWith("00") ? Say(digits) : digits.Length == 3 ? Say(digits.Substring(0, 1)) + " hundred" : Amount(digits);
+
     static string Phonetic(string letters)
     {
         var s = new StringBuilder();
@@ -183,10 +214,13 @@ public static class AtisSpeech
         return (minus ? "minus " : "") + Say(n.Length == 0 ? "0" : n);
     }
 
-    static string Wind(Match m)
+    static string Wind(Match m, bool icao)
     {
         string dir = m.Groups[1].Value, speed = m.Groups[2].Value;
         if (int.Parse(speed) == 0) return "wind calm, ";
+        string unit = m.Groups[4].Success ? " meters per second" : " knots";
+        if (icao) return "wind " + (dir == "VRB" ? "variable, " : Say(dir) + " degrees, ") + Say(speed.TrimStart('0')) + (m.Groups[3].Success ? " gusting " + Say(m.Groups[3].Value.TrimStart('0')) : "") + unit +
+            (m.Groups[5].Success ? ", variable between " + Say(m.Groups[5].Value) + " and " + Say(m.Groups[6].Value) + " degrees" : "") + ", ";
         string s = "wind " + (dir == "VRB" ? "variable" : Say(dir)) + " at " + Say(speed.TrimStart('0'));
         if (m.Groups[3].Success) s += " gusts " + Say(m.Groups[3].Value.TrimStart('0'));
         if (m.Groups[4].Success) s += " meters per second";
@@ -200,14 +234,14 @@ public static class AtisSpeech
         if (m.Groups[3].Success)
         {
             string d = m.Groups[3].Value;
-            n += d == "2" ? " half" : d == "4" ? (m.Groups[2].Value == "1" ? " quarter" : " quarters") : " " + Say(d) + "ths";
+            n += d == "2" ? " half" : d == "8" ? " eighths" : d == "16" ? " sixteenths" : d == "4" ? (m.Groups[2].Value == "1" ? " quarter" : " quarters") : " " + Say(d) + "ths";
             if (m.Groups[1].Success) n = Say(m.Groups[1].Value) + " and " + n;
         }
         else if (m.Groups[1].Success) return m.Value;
         return (m.Value[0] == 'M' ? "visibility less than " : "visibility ") + n + ", ";
     }
 
-    static string Clouds(string t)
+    static string Clouds(string t, bool icao)
     {
         bool ceilingSaid = false;
         t = Regex.Replace(t, @"\b(FEW|SCT|BKN|OVC|VV)(\d{3})(CB|TCU)?\b", m =>
@@ -218,12 +252,13 @@ public static class AtisSpeech
                        (hundreds > 0 ? (thousands > 0 ? " " : "") + Digits[hundreds] + " hundred" : "");
             if (h.Length == 0) h = "zero";
             string type = m.Groups[3].Value == "CB" ? " cumulonimbus" : m.Groups[3].Value == "TCU" ? " towering cumulus" : "";
+            if (icao) return k switch { "FEW" => "few", "SCT" => "scattered", "BKN" => "broken", "OVC" => "overcast", _ => "vertical visibility" } + (k == "VV" ? " " : " at ") + h + " feet" + type + ", ";
             if (k == "FEW") return "few clouds at " + h + type + ", ";
             if (k == "SCT") return h + " scattered" + type + ", ";
             string prefix = ceilingSaid ? "" : "ceiling ";
             ceilingSaid = true;
             return prefix + (k == "VV" ? "indefinite, " + h : h + (k == "BKN" ? " broken" : " overcast")) + type + ", ";
         });
-        return Regex.Replace(t, @"(?<=, )\s*(CLR|SKC|NCD|NSC)\b", " sky clear, ");
+        return t;
     }
 }

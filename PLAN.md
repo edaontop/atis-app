@@ -189,6 +189,23 @@ O ATIS si řekne pilot v letadle. Appka sama nic neposílá, jen odpoví.
 
 `AirportInfo -- --audit` porovná vyslovená čísla na všech letištích s tím, jak METAR přečetla americká meteorologická služba, a pak v každém textu schválně změní číslici. 28. 12. 2026: 4 643 letišť, pojistka zastavila všech 4 643 chyb.
 
+## Pravidla, podle kterých se ATIS píše
+
+- USA, Kanada, Mexiko: FAA JO 7110.65, odstavec 2-9-3. Pořadí: počasí, výškoměr, bouřky z poznámek METARu, přiblížení, dráha, "advise on initial contact".
+- Ostatní: ICAO Annex 11, v Evropě SERA.9010. Pořadí: přiblížení, dráha, vítr, dohlednost, počasí, oblačnost, teplota, QNH, trend.
+- Vítr je v ATIS magnetický, v METARu zeměpisný. Přepočet dělá World Magnetic Model 2025 (platí do roku 2030). Ověřeno na skutečných ATIS: Boston +20°, Seattle -20°. Arktická letiště s dráhami jako "16T" zůstávají zeměpisná.
+- Převodní hladinu, stav dráhy a uzavírky z METARu nezjistíme, proto ve vytvořeném ATIS chybí.
+- Když je online řídící bez ATIS, appka neříká "nahlaste písmeno", naše písmeno by ho jen zmátlo.
+
+## Dlouhé testy
+
+- `AirportInfo -- --history 60 1` vezme 60 náhodných hodin od roku 2023 z archivu Iowa State University a vytvoří ATIS z každého METARu.
+- `AirportInfo -- --soak 12` 12 hodin v náhodných časech zkouší živé zdroje.
+
+## Proč není víc letišť
+
+Na světě je asi 48 000 letišť, ale METAR vydává jen asi 5 000. Bez něj není z čeho počasí číst. V okruhu 10 námořních mil od meteostanice jiného letiště je dalších asi 6 700, hlavně malých; počasí odjinud by ale byl odhad, takže se zatím nepoužívá.
+
 ## Známé chyby
 
 - Každá země píše ATIS jinak. Neobvyklé zkratky appka občas hláskuje nebo přečte doslova.

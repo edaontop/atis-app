@@ -4,8 +4,9 @@ Tune an ATIS frequency in Microsoft Flight Simulator. When nobody is broadcastin
 
 - Uses the real-world ATIS when it is recent and agrees with the METAR
 - Otherwise builds one from the METAR and estimates the runway from live traffic
-- Works at about 4,500 airports worldwide, every one with a current METAR
+- Works at more than 4,600 airports worldwide, every one with a current METAR
 - Reads every text back before playing it and stays silent when anything in it is not in the sources
+- Follows the official order and wording: FAA JO 7110.65 in North America, ICAO Annex 11 / SERA.9010 elsewhere, with magnetic wind
 - Says where each part comes from: real, verified, estimated or made up
 - Plays on your PC only and never transmits on the network
 
@@ -33,6 +34,7 @@ dotnet run --project tools/AirportInfo -- --accuracy 15 # compare our runway wit
 - [aviationweather.gov](https://aviationweather.gov) METAR
 - [atis.info](https://atis.info) US digital ATIS
 - [atis.guru](https://atis.guru) digital ATIS worldwide, used with permission, one airport at a time on request
+- [World Magnetic Model 2025](https://www.ncei.noaa.gov/products/world-magnetic-model) by NOAA and the British Geological Survey
 - [FlightGear](https://gitlab.com/flightgear/fgdata) ATIS frequencies and ILS runways, GPL, see [data/flightgear](data/flightgear)
 - [adsb.lol](https://www.adsb.lol) live aircraft, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)
 - [OurAirports](https://ourairports.com/data/) airports, frequencies and runways

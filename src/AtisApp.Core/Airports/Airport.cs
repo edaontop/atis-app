@@ -6,6 +6,9 @@ public record Airport(string Icao, string Name, double Lat, double Lon, double E
 {
     /// <summary>Code of the weather station at the airport, when it reports under another code. Checked by position and name.</summary>
     public string? WeatherStation { get; init; }
+
+    /// <summary>Degrees to subtract from a true direction. Zero in the Arctic, where runways like "16T" and winds are true.</summary>
+    public double Variation => Runways.Any(r => r.Name.EndsWith('T')) ? 0 : Magnetic.Declination(Lat, Lon, DateTime.UtcNow);
 }
 
 public enum BroadcastKind
