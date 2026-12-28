@@ -11,7 +11,7 @@ public class AtisGuruTests(ITestOutputHelper output)
     static readonly string Html = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "atis-guru.html"));
 
     [Theory]
-    [InlineData("LKPR", AtisKind.Arrival, "R", "2026-12-27 20:30", "24", "ILS", 210, 11, 1018)]
+    [InlineData("LKPR", AtisKind.Combined, "R", "2026-12-27 20:30", "24", "ILS", 210, 11, 1018)]
     [InlineData("LPMA", AtisKind.Arrival, "L", "2026-12-27 16:03", "05", "RNP", 30, 13, 1030)]
     [InlineData("LPMA", AtisKind.Departure, "Z", "2026-11-09 16:30", "23", null, 260, 11, 1012)]
     [InlineData("EDDF", AtisKind.Departure, "L", "2026-12-27 22:20", "25L 18", null, 200, 10, 1019)]
@@ -26,6 +26,14 @@ public class AtisGuruTests(ITestOutputHelper output)
         var wind = WeatherValues.FindWind(a.Text)!;
         Assert.Equal((direction, knots, hPa), ((int)wind.Direction!, (int)wind.Knots, (int)WeatherValues.FindPressure(a.Text)!));
         Assert.DoesNotMatch(@"\d", AtisSpeech.ToSpeech(a.Text, "test"));
+    }
+
+    [Fact]
+    public void Prague_has_one_atis_for_arrivals_and_departures()
+    {
+        var a = Assert.Single(AtisGuru.Parse(Html, "LKPR"));   // the newer of the two cards
+        Assert.StartsWith("LKPR ATIS INFO R 2030Z.", a.Text);
+        Assert.StartsWith("Roozinyeh information Romeo", AtisSpeech.ToSpeech(a.Text, "Roozinyeh"));
     }
 
     [Theory]

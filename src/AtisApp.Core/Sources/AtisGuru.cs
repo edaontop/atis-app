@@ -23,7 +23,10 @@ public partial class AtisGuru(WebSource web)
             // The ATIS has only a time, the page also has the date when an aircraft received it
             if (UtcTime.Latest(h.Groups[3].Value, received) is not { } time) continue;
             var kind = m.Groups[1].Value switch { "Arrival " => AtisKind.Arrival, "Departure " => AtisKind.Departure, _ => AtisKind.Combined };
+            // Datalink always asks for the arrival or the departure one. When the text calls itself just "LKPR ATIS L", the airport has one ATIS for both.
+            if (OneForBoth().IsMatch(text[h.Length..])) kind = AtisKind.Combined;
             string letter = h.Groups[2].Value, part = kind switch { AtisKind.Arrival => "ARR ", AtisKind.Departure => "DEP ", _ => "" };
+            if (kind == AtisKind.Combined && result.Any(a => a.Kind == kind && a.Time > time)) continue;   // the other card is newer
             result.RemoveAll(a => a.Kind == kind);
             result.Add(new RealAtis(icao, kind, letter, time, $"{icao} {part}ATIS INFO {letter} {h.Groups[3].Value}Z. {Clean(text[h.Length..])}", "atis.guru"));
         }
@@ -60,6 +63,8 @@ public partial class AtisGuru(WebSource web)
     private static partial Regex Card();
     [GeneratedRegex(@"^\s*([A-Z]{4}) (?:ARR |DEP )?ATIS ([A-Z])\s+(\d{4})Z")]
     private static partial Regex Header();
+    [GeneratedRegex(@"^\s*[A-Z]{4} ATIS [A-Z] AT \d{4}\b")]
+    private static partial Regex OneForBoth();
     // A dash at the start of a line, or a line that starts a new subject. Other line ends only wrap the text.
     [GeneratedRegex(@"[\r\n]\s*-|(?:[\r\n]+\s*| {2,})(?=(?:ILS|RNP|RNAV|VOR|GLS|EXP|EXPECT|RUNWAY|RWY|TRL|TL|WND|VIS|CLD|FOR|ON|ACK|RS|END|METAR|INFORM|CONTACT|CAUTION|[A-Z]{4} ATIS)\b)")]
     private static partial Regex NewItem();
