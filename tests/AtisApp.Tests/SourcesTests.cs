@@ -26,6 +26,16 @@ public class SourcesTests
     public void Vatsim_without_stations_is_empty() => Assert.Empty(Vatsim.Parse(VatsimJson, "LKPR").Controllers);
 
     [Fact]
+    public void Ivao_approach_can_have_the_atis_of_another_airport()
+    {
+        const string Json = """
+            {"clients":{"atcs":[{"callsign":"SBWT_APP","atcSession":{"frequency":119.95,"position":"APP"},"atis":{"lines":["voice","Information ALPHA SBCT 281100Z 13005KT RMK SBBI RNP Z 36"]}}]}}
+            """;
+        Assert.Equal("SBWT_APP", Assert.Single(Ivao.Parse(Json, "SBCT").Atis).Callsign);
+        Assert.Empty(Ivao.Parse(Json, "SBBI").Atis);
+    }
+
+    [Fact]
     public void Ivao_atis_belongs_to_the_controller()
     {
         var v = Ivao.Parse("""

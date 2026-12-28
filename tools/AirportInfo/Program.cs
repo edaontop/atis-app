@@ -12,6 +12,7 @@ using AtisApp.Core.Sources;
 // AirportInfo --soak <hours>            checks the live sources at random times
 // AirportInfo --flightgear <folder>     rebuilds our extract of the FlightGear data
 // AirportInfo --accuracy [minutes]      watches US traffic, writes our own ATIS and compares it with the real one
+// AirportInfo --fake-msfs LKTB          pretends to be a flight simulator with an aircraft near the airport (or --fake-xplane)
 // AirportInfo [--ivao] LKPR KJFK ...    prints what every source says about the airports
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 var network = args.Contains("--ivao") ? Network.Ivao : Network.Vatsim;
@@ -22,6 +23,14 @@ using var http = WebSource.CreateClient();
 string folder = Path.Combine(Path.GetTempPath(), "AtisApp", "airports");
 var database = await AirportDatabase.LoadAsync(http, folder);
 var decider = new AtisDecider(new LandingHistory(), new AtisGenerator());
+if (args[0] is "--fake-msfs" or "--fake-xplane")
+{
+    var a = database.Find(args[1])!;
+    double mhz = a.Frequencies.First(f => f.Kind == BroadcastKind.Atis).Mhz;
+    using IDisposable fake = args[0] == "--fake-msfs" ? new FakeMsfs(AtisApp.Core.Playback.Msfs.PipeName, a.Lat - 0.2, a.Lon, 6000, mhz) : new FakeXPlane(49000, a.Lat - 0.2, a.Lon, 6000, mhz);
+    Console.WriteLine($"{a.Name}, COM2 {mhz} MHz. Press Ctrl+C to stop.");
+    await Task.Delay(Timeout.Infinite);
+}
 if (args[0] == "--audit") { await Audit(); return 0; }
 if (args[0] == "--history") { await TestHistory(int.Parse(args[1]), args.Length > 2 ? int.Parse(args[2]) : 1); return 0; }
 if (args[0] == "--soak") { await Soak(double.Parse(args[1])); return 0; }

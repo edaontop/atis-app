@@ -52,7 +52,7 @@ public class AtisSession(AirportDatabase database, AirportReporter reporter, Ati
     /// <param name="chosen">Airport picked by its code, for airports without a known ATIS frequency. Used when no frequency is tuned (0).</param>
     public void Update(RadioState? radio, DateTime now, Airport? chosen = null)
     {
-        var found = radio == null ? null : radio.Mhz == 0 ? InRange(chosen, radio) : database.FindByFrequency(radio.Mhz, radio.Lat, radio.Lon, radio.AltitudeFeet);
+        var found = radio == null ? null : radio.Mhz == 0 ? InRange(chosen, radio) : Find(radio);
         if (found != airport || found != null && !AirportDatabase.SameChannel(radio!.Mhz, tunedMhz))
         {
             Reset();
@@ -72,6 +72,17 @@ public class AtisSession(AirportDatabase database, AirportReporter reporter, Ati
             refresh = RefreshAsync(airport, Kind(airport, tunedMhz), now, cancel.Token);
         }
     }
+
+    /// <summary>The radio to listen to: one tuned to an ATIS, preferably with its volume up.</summary>
+    public RadioState? Choose(IReadOnlyList<RadioState> radios)
+    {
+        var tuned = radios.Where(r => Find(r) != null).ToList();
+        return tuned.FirstOrDefault(r => r.Volume > 0) ?? tuned.FirstOrDefault() ?? radios.FirstOrDefault();
+    }
+
+    // The simulator knows some frequencies that our lists do not
+    Airport? Find(RadioState r) =>
+        database.FindByFrequency(r.Mhz, r.Lat, r.Lon, r.AltitudeFeet) ?? (r.Station == null ? null : InRange(database.Find(r.Station), r));
 
     static Airport? InRange(Airport? a, RadioState radio) =>
         a != null && RadioRange.Signal(RadioRange.DistanceNm(radio.Lat, radio.Lon, a.Lat, a.Lon), radio.AltitudeFeet - a.ElevationFeet) > 0 ? a : null;

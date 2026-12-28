@@ -146,15 +146,18 @@ Hotovo, když u každého letiště řekne "reálný / generovaný / ticho" a pr
 Hotovo, když jde celá appka vyzkoušet bez MSFS.
 
 ### 7. Napojení na MSFS
-- [ ] číst COM1 a COM2 včetně typu a letiště stanice, poslech, hlasitost, polohu a výšku
+- [x] vlastní připojení přes kanál simulátoru (named pipe), bez SimConnect.dll; vyzkoušeno jen s náhradním simulátorem
+- [ ] vyzkoušet ve skutečném MSFS 2020: připojení, frekvence, hlasitost, v základním letadle i v doplňcích
+- [x] číst COM1 a COM2 včetně typu a letiště stanice, poslech, hlasitost, polohu a výšku
 - [x] rozhraní simulátoru oddělit, aby šel přidat X-Plane
 - [ ] vyzkoušet, jestli nehraje zároveň ATIS simulátoru, případně najít řešení
-- [ ] opětovné připojení po restartu simulátoru
+- [x] opětovné připojení po restartu simulátoru
 
 ### 8. Okno
 - [x] letiště, frekvence, text, zdroj, čas, výsledek kontrol
 - [x] pilot vidí jen letiště, text a jestli je ATIS reálný; poloha letadla, kontroly a deník jsou v režimu vývojáře (`--dev`)
-- [ ] nastavení: hlas, hlasitost, šum
+- [x] síť, hlasitost a volby si appka pamatuje
+- [ ] nastavení: hlas, šum
 
 ### 9. Zkouška
 - [ ] vlastní let, potom několik pilotů z VATSIMu
@@ -176,7 +179,10 @@ O ATIS si řekne pilot v letadle. Appka sama nic neposílá, jen odpoví.
 - [ ] záloha: vytisknout na normální tiskárně
 
 ### 12. Další simulátory a sítě
-- [ ] X-Plane 12.1.1+ přes jeho vestavěné Web API (port 8086), frekvence z apt.dat v počítači uživatele
+- [x] X-Plane 11 a 12 přes UDP (port 49000, zpráva RREF); vyzkoušeno jen s náhradním simulátorem
+- [ ] vyzkoušet ve skutečném X-Plane
+- [ ] frekvence z apt.dat v počítači uživatele
+- [x] IVAO: ATIS poznaný podle volačky i podle textu (SBWT_APP hlásí SBCT), ověřeno na 38 letištích online
 - [ ] vyzkoušet IVAO s piloty
 
 ## Pojistky proti vymýšlení
@@ -215,7 +221,7 @@ Na světě je asi 48 000 letišť, ale METAR vydává jen asi 5 000. Bez něj ne
 
 | Co | Co s tím |
 |---|---|
-| SimConnect.dll: není jasné, jestli se smí přibalit k appce | vyřešit před krokem 7: svolení, nebo knihovna, která DLL nepotřebuje |
+| SimConnect.dll: není jasné, jestli se smí přibalit k appce | vyřešeno, appka ji nepotřebuje |
 | ATIS simulátoru může hrát zároveň | vyzkoušet hned na začátku kroku 7 |
 | frekvence v OurAirports můžou být staré | ruční opravy, hlášení od uživatelů |
 | atis.info není oficiální a může přestat fungovat | generovaný ATIS jako záloha |

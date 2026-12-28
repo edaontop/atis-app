@@ -124,6 +124,26 @@ public class PlaybackTests
     }
 
     [Fact]
+    public void Radio_with_an_atis_is_chosen()
+    {
+        var com1 = NearPrague with { Mhz = 121.5, Name = "COM1" };
+        var com2 = NearPrague with { Name = "COM2" };
+        Assert.Equal("COM2", session.Choose([com1, com2])!.Name);
+        Assert.Equal("COM1", session.Choose([com1, com1 with { Name = "COM2" }])!.Name);
+        Assert.Equal("COM2", session.Choose([com2 with { Volume = 0, Name = "COM1" }, com2])!.Name);   // turned down on COM1
+        Assert.Null(session.Choose([]));
+    }
+
+    [Fact]
+    public async Task Station_known_only_to_the_simulator_plays()
+    {
+        await Update(NearPrague with { Mhz = 133.333, Station = "LKPR" }, now);
+        Assert.Equal("LKPR", session.Status.Airport!.Icao);
+        await Update(NearPrague with { Mhz = 133.333, Station = "EGLL" }, now);   // out of range
+        Assert.Null(session.Status.Airport);
+    }
+
+    [Fact]
     public async Task Same_frequency_at_another_airport_switches()
     {
         await Update(NearPrague, now);

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace AtisApp.Core.Sources;
 
@@ -58,11 +59,15 @@ public class Ivao(WebSource web) : INetwork
         foreach (var e in doc.RootElement.GetProperty("clients").GetProperty("atcs").EnumerateArray())
         {
             string callsign = e.GetProperty("callsign").GetString()!;
-            if (callsign.Split('_')[0] != icao || !e.TryGetProperty("atcSession", out var session) || session.ValueKind != JsonValueKind.Object) continue;
-            if (session.GetProperty("position").GetString() is not ("DEL" or "GND" or "TWR" or "APP" or "DEP")) continue;
+            string text = e.TryGetProperty("atis", out var a) && a.ValueKind == JsonValueKind.Object && a.GetProperty("lines") is var lines && lines.GetArrayLength() > 1
+                ? string.Join(" ", lines.EnumerateArray().Skip(1).Select(l => l.GetString())) : "";   // the first line is the voice server
+            // An approach unit can speak for an airport with another code: SBWT_APP has the ATIS of SBCT
+            bool reports = Regex.IsMatch(text, $@"\b{icao} \d{{6}}Z\b");
+            if (callsign.Split('_')[0] != icao && !reports || !e.TryGetProperty("atcSession", out var session) || session.ValueKind != JsonValueKind.Object) continue;
+            if (!reports && session.GetProperty("position").GetString() is not ("DEL" or "GND" or "TWR" or "APP" or "DEP")) continue;
             var station = new Station(callsign, session.GetProperty("frequency").GetDouble());
             controllers.Add(station);
-            if (e.TryGetProperty("atis", out var a) && a.ValueKind == JsonValueKind.Object && a.GetProperty("lines").GetArrayLength() > 1) atis.Add(station);
+            if (text.Length > 0) atis.Add(station);
         }
         return new NetworkAirport(atis, controllers);
     }

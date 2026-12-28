@@ -26,15 +26,22 @@ public partial class MainWindow : Window
 
     readonly HttpClient http = WebSource.CreateClient();
     readonly TestSimulator simulator = new();
+    readonly SimulatorLink[] links = [new Msfs(), new XPlane()];
     readonly SpeakerOutput output = new(Random.Shared.NextDouble);
     readonly DecisionLog log = new(Path.Combine(DataFolder, "logs"));
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(0.5) };
     AirportDatabase? database;
     AtisSession? session;
     string logProblem = "", shownLinks = "";
-    bool on;
+    bool on, settingsLoaded;
+    RadioState? radio;
+
+    /// <summary>The radio comes from the flight simulator, not from this window.</summary>
+    bool UsesSimulator => SourceBox.SelectedIndex == 0;
 
     static string DataFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AtisApp");
+
+    static string SettingsFile => Path.Combine(DataFolder, "settings.json");
 
     public MainWindow()
     {
@@ -49,11 +56,19 @@ public partial class MainWindow : Window
             Height = 560;
         }
         NetworkBox.ItemsSource = new[] { "VATSIM", "IVAO", "None" };
-        NetworkBox.SelectedIndex = 0;
+        SourceBox.ItemsSource = new[] { "Flight simulator", "By hand" };
+        SourceBox.SelectedIndex = Developer ? 1 : 0;
+        var saved = UserSettings.Load(SettingsFile);
+        NetworkBox.SelectedIndex = Math.Max(0, NetworkBox.Items.IndexOf(saved.Network));
+        VolumeSlider.Value = Math.Clamp(saved.Volume, 0, 1);
+        PlayOverBox.IsChecked = saved.PlayOverNetworkAtis;
+        IgnoreVolumeBox.IsChecked = saved.IgnoreAircraftVolume;
+        settingsLoaded = true;
         timer.Tick += (_, _) => Tick();
         Loaded += async (_, _) => await LoadAsync();
-        Closed += (_, _) => { timer.Stop(); output.Dispose(); http.Dispose(); };
+        Closed += (_, _) => { timer.Stop(); SaveSettings(); foreach (var link in links) link.Dispose(); output.Dispose(); http.Dispose(); };
         ShowLabels();
+        ShowSimulator();
         Show("LOADING", Gray, "Loading airports", "The first start downloads about 20 MB.");
     }
 
@@ -75,6 +90,8 @@ public partial class MainWindow : Window
         };
         ApplySettings();
         PowerButton.IsEnabled = true;
+        foreach (var link in links) link.Start();
+        if (UsesSimulator) TurnOn(true);   // in the aircraft the radio decides, there is nothing to press
         ShowStatus();
         timer.Start();
     }
@@ -87,9 +104,22 @@ public partial class MainWindow : Window
 
     void Tick()
     {
-        if (on && FlyBox.IsChecked == true) DistanceSlider.Value -= 0.5;   // 60 NM a minute, sped up for testing
-        session!.Update(on ? simulator.Read() : null, DateTime.UtcNow, simulator.Airport);
+        if (on && !UsesSimulator && FlyBox.IsChecked == true) DistanceSlider.Value -= 0.5;   // 60 NM a minute, sped up for testing
+        radio = !UsesSimulator ? simulator.Read() : session!.Choose(links.FirstOrDefault(l => l.Radios.Count > 0)?.Radios ?? []) is { } r
+            ? r with { Volume = (IgnoreVolumeBox.IsChecked == true ? 1 : r.Volume) * VolumeSlider.Value } : null;
+        session!.Update(on ? radio : null, DateTime.UtcNow, UsesSimulator ? null : simulator.Airport);
+        ShowSimulator();
         ShowStatus();
+    }
+
+    void ShowSimulator()
+    {
+        ManualPanel.Visibility = UsesSimulator ? Visibility.Collapsed : Visibility.Visible;
+        IgnoreVolumeBox.Visibility = UsesSimulator ? Visibility.Visible : Visibility.Collapsed;
+        var link = links.FirstOrDefault(l => l.Radios.Count > 0);
+        SimulatorNote.Text = !UsesSimulator ? "Choose the airport and frequency yourself."
+            : link != null ? $"Connected to {link.Name}\n" + string.Join("\n", link.Radios.Select(r => FormattableString.Invariant($"{r.Name}  {r.Mhz:F3}  {(r.Volume > 0 ? $"volume {r.Volume * 100:F0}%" : "not heard")}")))
+            : links.FirstOrDefault(l => l.Problem.Length > 0)?.Problem ?? "Waiting for MSFS or X-Plane. Start a flight and it connects by itself.";
     }
 
     void FindAirport()
@@ -105,6 +135,7 @@ public partial class MainWindow : Window
 
     void ApplySettings()
     {
+        if (settingsLoaded) SaveSettings();
         if (session == null) return;
         session.Settings = new SessionSettings
         {
@@ -112,6 +143,14 @@ public partial class MainWindow : Window
             Decision = new DecisionOptions { PlayOverNetworkAtis = PlayOverBox.IsChecked == true }
         };
     }
+
+    void SaveSettings() => new UserSettings
+    {
+        Network = (string)NetworkBox.SelectedItem,
+        Volume = VolumeSlider.Value,
+        PlayOverNetworkAtis = PlayOverBox.IsChecked == true,
+        IgnoreAircraftVolume = IgnoreVolumeBox.IsChecked == true
+    }.Save(SettingsFile);
 
     void ShowLabels()
     {
@@ -127,15 +166,18 @@ public partial class MainWindow : Window
     void ShowStatus()
     {
         ShowLinks(on && Developer ? session!.Status : SessionStatus.Nothing);
-        if (!on) { Show("OFF", Gray, "Radio is off", "Choose an airport and turn the radio on."); return; }
-        if (simulator.Airport == null) { Show("NOTHING", Gray, "Unknown airport", "Enter a four-letter code, such as LKPR."); return; }
+        if (!on) { Show("OFF", Gray, "Radio is off", UsesSimulator ? "Turn the radio on." : "Choose an airport and turn the radio on."); return; }
+        if (UsesSimulator && radio == null) { Show("NO SIMULATOR", Gray, "Waiting for the simulator", "Start a flight in MSFS or X-Plane. The app connects by itself."); return; }
+        if (!UsesSimulator && simulator.Airport == null) { Show("NOTHING", Gray, "Unknown airport", "Enter a four-letter code, such as LKPR."); return; }
         var s = session!.Status;
-        if (s.Airport == null) { Show("OUT OF RANGE", Gray, simulator.Airport.Name, "Come closer or climb."); return; }
+        if (s.Airport == null && UsesSimulator) { Show("LISTENING", Gray, "No ATIS on this frequency", "Tune an ATIS frequency on COM1 or COM2. If its airport is far away, come closer or climb."); return; }
+        if (s.Airport == null) { Show("OUT OF RANGE", Gray, simulator.Airport!.Name, "Come closer or climb."); return; }
         if (s.Decision is not { } d) { Show("CHECKING", Gray, s.Airport.Name, Developer && s.Problems.Count > 0 ? string.Join(" ", s.Problems) : "Comparing the sources."); return; }
 
         var (badge, color) = d.Outcome switch { Outcome.Real => ("REAL ATIS", Green), Outcome.Generated when d.Parts.Any(p => p.Name.StartsWith("Runway") && p.Origin == Origin.Verified) => ("GENERATED, RUNWAY VERIFIED", Blue),
             Outcome.Generated when d.Parts.Any(p => p.Name.StartsWith("Runway") && p.Origin == Origin.Missing) => ("GENERATED, NO RUNWAY", Amber),
             Outcome.Generated => ("GENERATED, RUNWAY ESTIMATED", Amber), _ => ("SILENT", Gray) };
+        if (UsesSimulator && radio!.Volume == 0 && d.Outcome != Outcome.Silent) (badge, color) = ("RADIO TURNED DOWN", Amber);
         if (!Developer)
         {
             string text = d.Outcome switch
@@ -233,6 +275,7 @@ public partial class MainWindow : Window
     void AirportChanged(object sender, TextChangedEventArgs e) { if (database != null) FindAirport(); }
     void FrequencyChanged(object sender, SelectionChangedEventArgs e) { if (FrequencyBox.SelectedItem is FrequencyItem f) simulator.Mhz = f.Mhz; }
     void PositionChanged(object sender, RoutedPropertyChangedEventArgs<double> e) { if (IsInitialized) ShowLabels(); }
+    void SourceChanged(object sender, SelectionChangedEventArgs e) { if (session != null) { TurnOn(UsesSimulator); } else if (IsInitialized) ShowSimulator(); }
     void SettingsChanged(object sender, RoutedEventArgs e) => ApplySettings();
 
     void LogClicked(object sender, RoutedEventArgs e)
@@ -241,9 +284,11 @@ public partial class MainWindow : Window
         Process.Start(new ProcessStartInfo(log.Folder) { UseShellExecute = true });
     }
 
-    void PowerClicked(object sender, RoutedEventArgs e)
+    void PowerClicked(object sender, RoutedEventArgs e) => TurnOn(!on);
+
+    void TurnOn(bool value)
     {
-        on = !on;
+        on = value;
         PowerButton.Content = on ? "Turn radio off" : "Turn radio on";
         Tick();
     }

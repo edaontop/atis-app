@@ -4,17 +4,16 @@ namespace AtisApp.Core.Playback;
 
 /// <param name="AltitudeFeet">Above sea level.</param>
 /// <param name="Volume">Radio volume knob, 0 to 1. Zero also when the pilot does not listen to this radio.</param>
-public record RadioState(double Mhz, double Lat, double Lon, double AltitudeFeet, double Volume);
-
-/// <summary>A flight simulator, or something pretending to be one.</summary>
-public interface ISimulator
+public record RadioState(double Mhz, double Lat, double Lon, double AltitudeFeet, double Volume)
 {
-    /// <returns>Null while not connected.</returns>
-    RadioState? Read();
+    /// <summary>COM1 or COM2.</summary>
+    public string Name { get; init; } = "";
+    /// <summary>Code of the airport whose ATIS the simulator itself has on this frequency.</summary>
+    public string? Station { get; init; }
 }
 
 /// <summary>A pretend aircraft near an airport, for working without a flight simulator.</summary>
-public class TestSimulator : ISimulator
+public class TestSimulator
 {
     public Airport? Airport { get; set; }
     public double Mhz { get; set; }

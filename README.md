@@ -1,6 +1,6 @@
 # ATIS app for VATSIM and IVAO (working title)
 
-Tune an ATIS frequency in Microsoft Flight Simulator. When nobody is broadcasting it on the network, this app reads the ATIS to you like a real radio.
+Tune an ATIS frequency in Microsoft Flight Simulator or X-Plane. When nobody is broadcasting it on the network, this app reads the ATIS to you like a real radio.
 
 - Uses the real-world ATIS when it is recent and agrees with the METAR
 - Otherwise builds one from the METAR and estimates the runway from live traffic
@@ -8,9 +8,11 @@ Tune an ATIS frequency in Microsoft Flight Simulator. When nobody is broadcastin
 - Reads every text back before playing it and stays silent when anything in it is not in the sources
 - Follows the official order and wording: FAA JO 7110.65 in North America, ICAO Annex 11 / SERA.9010 elsewhere, with magnetic wind
 - Says where each part comes from: real, verified, estimated or made up
+- Reads COM1 and COM2, the volume knobs and the aircraft position by itself, nothing to install in the simulator
+- Knows who is online on VATSIM and IVAO
 - Plays on your PC only and never transmits on the network
 
-**Status:** early development. The test window works without a simulator; the simulator connection is not built yet. The build plan is in [PLAN.md](PLAN.md) (in Czech).
+**Status:** early development. The connections to MSFS 2020/2024 and X-Plane 11/12 are built but have only been tested with pretend simulators so far. Without a simulator, choose "By hand" in the window. The build plan is in [PLAN.md](PLAN.md) (in Czech).
 
 For flight simulation only. Not affiliated with VATSIM or IVAO.
 
@@ -23,6 +25,7 @@ dotnet test
 dotnet run --project src/AtisApp                      # what pilots see
 dotnet run --project src/AtisApp -- --dev             # also the aircraft position, checks and the decision log
 ./publish.ps1                                         # one file, dist/AtisApp.exe
+dotnet run --project tools/AirportInfo -- --fake-msfs LKTB # pretend to be MSFS (or --fake-xplane)
 dotnet run --project tools/AirportInfo -- LKPR KJFK   # what every source says, and the decision
 dotnet run --project tools/AirportInfo -- --audit       # check all airports in the world
 dotnet run --project tools/AirportInfo -- --accuracy 15 # compare our runway with the real US ATIS
