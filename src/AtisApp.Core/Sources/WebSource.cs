@@ -24,7 +24,7 @@ public class WebSource
     public static HttpClient CreateClient()
     {
         var http = new HttpClient(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(20) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("AtisApp/0.1");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("AtisApp/0.1 (+https://github.com/edaontop/atis-app)");
         return http;
     }
 
