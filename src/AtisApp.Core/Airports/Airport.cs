@@ -7,8 +7,19 @@ public record Airport(string Icao, string Name, double Lat, double Lon, double E
     /// <summary>Code of the weather station at the airport, when it reports under another code. Checked by position and name.</summary>
     public string? WeatherStation { get; init; }
 
-    /// <summary>Degrees to subtract from a true direction. Zero in the Arctic, where runways like "16T" and winds are true.</summary>
-    public double Variation => Runways.Any(r => r.Name.EndsWith('T')) ? 0 : Magnetic.Declination(Lat, Lon, DateTime.UtcNow);
+    /// <summary>Degrees to subtract from the wind direction of a METAR to get the one an ATIS says.
+    /// Zero in the Arctic, where runways like "16T" and winds are true, and in Brazil, where the real ATIS repeats the METAR.
+    /// Also zero when the difference is small: the METAR is already rounded to ten degrees, so taking away 5 in Prague
+    /// would always move the wind by a whole 10, and the real ATIS there says what the METAR says.</summary>
+    public double Variation
+    {
+        get
+        {
+            if (Icao.StartsWith("SB") || Runways.Any(r => r.Name.EndsWith('T'))) return 0;
+            double declination = Magnetic.Declination(Lat, Lon, DateTime.UtcNow);
+            return Math.Abs(declination) < 7.5 ? 0 : declination;
+        }
+    }
 }
 
 public enum BroadcastKind

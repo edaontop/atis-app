@@ -12,9 +12,15 @@ Tune an ATIS frequency in Microsoft Flight Simulator or X-Plane. When nobody is 
 - Knows who is online on VATSIM and IVAO
 - Plays on your PC only and never transmits on the network
 
-**Status:** early development. The connections to MSFS 2020/2024 and X-Plane 11/12 are built but have only been tested with pretend simulators so far. Without a simulator, choose "By hand" in the window. The build plan is in [PLAN.md](PLAN.md) (in Czech).
+**Status:** early development. The connections to MSFS 2020/2024 and X-Plane 11/12 are built; MSFS works in a first test, X-Plane has only been tested with a pretend simulator. Without a simulator, choose "By hand" in the window. The build plan is in [PLAN.md](PLAN.md) (in Czech).
 
 For flight simulation only. Not affiliated with VATSIM or IVAO.
+
+## Download
+
+[**Download AtisApp.exe**](https://github.com/edaontop/atis-app/releases/download/latest/AtisApp.exe) (Windows 10 or 11, nothing to install). It is rebuilt after every change. Windows may warn about an unknown publisher: choose "More info", then "Run anyway".
+
+**Two voices at once?** The simulator has an ATIS of its own on the same frequency. In MSFS turn off "ATC Voices" in the options (Assistance, User Experience).
 
 ## Build
 

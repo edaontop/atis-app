@@ -207,6 +207,15 @@ public class DecisionTests
         Assert.Contains(Decide(airport: Seattle).Parts, p => p.Name == "Wind direction" && p.Detail.StartsWith("240 true"));
     }
 
+    [Theory]   // compared with real ATIS of 28 and 29 December 2026
+    [InlineData("LKPR", 50.10, 14.26, "23013KT", "23013KT")]
+    [InlineData("EPWA", 52.17, 20.97, "26014KT", "26014KT")]
+    [InlineData("SBGL", -22.81, -43.25, "16010KT", "16010KT")]
+    [InlineData("RKSI", 37.46, 126.44, "05005KT", "06005KT")]
+    [InlineData("YMML", -37.67, 144.84, "23015KT", "22015KT")]
+    public void Wind_turns_only_where_the_real_atis_does(string icao, double lat, double lon, string metar, string atis) =>
+        Assert.Contains(atis, Decide(airport: Field with { Icao = icao, Lat = lat, Lon = lon }, metar: Report(metar + " 9999 10/05 Q1013")).Text);
+
     [Fact]
     public void Storms_from_the_remarks_are_read_in_the_US()
     {

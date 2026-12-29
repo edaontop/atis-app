@@ -199,6 +199,7 @@ O ATIS si řekne pilot v letadle. Appka sama nic neposílá, jen odpoví.
 
 - USA, Kanada, Mexiko: FAA JO 7110.65, odstavec 2-9-3. Pořadí: počasí, výškoměr, bouřky z poznámek METARu, přiblížení, dráha, "advise on initial contact".
 - Ostatní: ICAO Annex 11, v Evropě SERA.9010. Pořadí: přiblížení, dráha, vítr, dohlednost, počasí, oblačnost, teplota, QNH, trend.
+- Kde je rozdíl severů menší než 7,5° (většina Evropy) a v Brazílii, čte appka směr větru přímo z METARu. Skutečné ATIS to tak měly 28. a 29. 12. 2026.
 - Vítr je v ATIS magnetický, v METARu zeměpisný. Přepočet dělá World Magnetic Model 2025 (platí do roku 2030). Ověřeno na skutečných ATIS: Boston +20°, Seattle -20°. Arktická letiště s dráhami jako "16T" zůstávají zeměpisná.
 - Převodní hladinu, stav dráhy a uzavírky z METARu nezjistíme, proto ve vytvořeném ATIS chybí.
 - Když je online řídící bez ATIS, appka neříká "nahlaste písmeno", naše písmeno by ho jen zmátlo.
@@ -222,6 +223,6 @@ Na světě je asi 48 000 letišť, ale METAR vydává jen asi 5 000. Bez něj ne
 | Co | Co s tím |
 |---|---|
 | SimConnect.dll: není jasné, jestli se smí přibalit k appce | vyřešeno, appka ji nepotřebuje |
-| ATIS simulátoru může hrát zároveň | vyzkoušet hned na začátku kroku 7 |
+| ATIS simulátoru hraje zároveň (potvrzeno v MSFS) | pilot vypne v simulátoru ATC Voices, návod je v README |
 | frekvence v OurAirports můžou být staré | ruční opravy, hlášení od uživatelů |
 | atis.info není oficiální a může přestat fungovat | generovaný ATIS jako záloha |
