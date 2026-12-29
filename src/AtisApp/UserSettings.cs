@@ -7,9 +7,8 @@ namespace AtisApp;
 public record UserSettings
 {
     public string Network { get; init; } = "VATSIM";
-    public double Volume { get; init; } = 0.8;
+    public double Volume { get; init; } = 1;
     public bool PlayOverNetworkAtis { get; init; }
-    public bool IgnoreAircraftVolume { get; init; }
 
     public static UserSettings Load(string file)
     {

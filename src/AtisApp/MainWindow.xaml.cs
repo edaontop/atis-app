@@ -17,9 +17,11 @@ namespace AtisApp;
 public partial class MainWindow : Window
 {
     record FrequencyItem(double Mhz, string Text) { public override string ToString() => Text; }
+    record RadioRow(string Name, string Frequency, string Note, Brush Color);
+    record ValueCell(string Name, string Value, string Note, Brush Color);
     record CheckRow(string Result, Brush Color, string Name, string Detail);
 
-    static readonly Brush Green = Brush("#1B7F4B"), Amber = Brush("#9A6200"), Blue = Brush("#1F5FAF"), Red = Brush("#B3261E"), Gray = Brush("#5B6670");
+    static readonly Brush Green = Brush("#1B7F4B"), Amber = Brush("#9A6200"), Blue = Brush("#1F5FAF"), Red = Brush("#B3261E"), Gray = Brush("#5B6670"), Lit = Brush("#F2B63C"), Unlit = Brush("#7E968C");
 
     /// <summary>Started with --dev: shows the aircraft position, checks and failures, and writes the log. Pilots get the simple window.</summary>
     static readonly bool Developer = Environment.GetCommandLineArgs().Contains("--dev");
@@ -33,7 +35,7 @@ public partial class MainWindow : Window
     AirportDatabase? database;
     AtisSession? session;
     string logProblem = "", shownLinks = "";
-    bool on, settingsLoaded;
+    bool on, settingsLoaded, showParts = Developer;
     RadioState? radio;
 
     /// <summary>The radio comes from the flight simulator, not from this window.</summary>
@@ -52,24 +54,22 @@ public partial class MainWindow : Window
         }
         else
         {
-            foreach (var e in new UIElement[] { DevPosition, LogButton, ChecksTitle, ChecksPanel }) e.Visibility = Visibility.Collapsed;
-            Height = 560;
+            foreach (var e in new UIElement[] { DevPosition, LogButton, ChecksTitle, ChecksList }) e.Visibility = Visibility.Collapsed;
         }
         NetworkBox.ItemsSource = new[] { "VATSIM", "IVAO", "None" };
-        SourceBox.ItemsSource = new[] { "Flight simulator", "By hand" };
+        SourceBox.ItemsSource = new[] { "Simulator", "By hand" };
         SourceBox.SelectedIndex = Developer ? 1 : 0;
         var saved = UserSettings.Load(SettingsFile);
         NetworkBox.SelectedIndex = Math.Max(0, NetworkBox.Items.IndexOf(saved.Network));
         VolumeSlider.Value = Math.Clamp(saved.Volume, 0, 1);
         PlayOverBox.IsChecked = saved.PlayOverNetworkAtis;
-        IgnoreVolumeBox.IsChecked = saved.IgnoreAircraftVolume;
         settingsLoaded = true;
         timer.Tick += (_, _) => Tick();
         Loaded += async (_, _) => await LoadAsync();
         Closed += (_, _) => { timer.Stop(); SaveSettings(); foreach (var link in links) link.Dispose(); output.Dispose(); http.Dispose(); };
         ShowLabels();
         ShowSimulator();
-        Show("LOADING", Gray, "Loading airports", "The first start downloads about 20 MB.");
+        Show("Loading", Gray, "Loading airports", "The first start downloads about 20 MB.");
     }
 
     async Task LoadAsync()
@@ -80,7 +80,7 @@ public partial class MainWindow : Window
         }
         catch (Exception e) when (e is HttpRequestException or IOException or UnauthorizedAccessException)
         {
-            Show("ERROR", Red, "Could not load airports", e.Message + " Check the internet connection and start the app again.");
+            Show("Error", Red, "Could not load airports", e.Message + " Check the internet connection and start the app again.");
             return;
         }
         FindAirport();
@@ -106,7 +106,7 @@ public partial class MainWindow : Window
     {
         if (on && !UsesSimulator && FlyBox.IsChecked == true) DistanceSlider.Value -= 0.5;   // 60 NM a minute, sped up for testing
         radio = !UsesSimulator ? simulator.Read() : session!.Choose(links.FirstOrDefault(l => l.Radios.Count > 0)?.Radios ?? []) is { } r
-            ? r with { Volume = (IgnoreVolumeBox.IsChecked == true ? 1 : r.Volume) * VolumeSlider.Value } : null;
+            ? r with { Volume = r.Volume * VolumeSlider.Value } : null;
         session!.Update(on ? radio : null, DateTime.UtcNow, UsesSimulator ? null : simulator.Airport);
         ShowSimulator();
         ShowStatus();
@@ -115,11 +115,14 @@ public partial class MainWindow : Window
     void ShowSimulator()
     {
         ManualPanel.Visibility = UsesSimulator ? Visibility.Collapsed : Visibility.Visible;
-        IgnoreVolumeBox.Visibility = UsesSimulator ? Visibility.Visible : Visibility.Collapsed;
         var link = links.FirstOrDefault(l => l.Radios.Count > 0);
+        // The radio that is being heard is lit
+        var rows = UsesSimulator && link != null ? link.Radios.Select(r => new RadioRow(r.Name, FormattableString.Invariant($"{r.Mhz:F3}"),
+            r.Volume > 0 ? $"volume {r.Volume * 100:F0}%" : "not heard", r.Name == radio?.Name && session?.Status.Airport != null ? Lit : Unlit)).ToList() : [];
+        if (RadioList.ItemsSource is not List<RadioRow> shown || !shown.SequenceEqual(rows)) RadioList.ItemsSource = rows;
         SimulatorNote.Text = !UsesSimulator ? "Choose the airport and frequency yourself."
-            : link != null ? $"Connected to {link.Name}\n" + string.Join("\n", link.Radios.Select(r => FormattableString.Invariant($"{r.Name}  {r.Mhz:F3}  {(r.Volume > 0 ? $"volume {r.Volume * 100:F0}%" : "not heard")}")))
-            : links.FirstOrDefault(l => l.Problem.Length > 0)?.Problem ?? "Waiting for MSFS or X-Plane. Start a flight and it connects by itself.";
+            : link != null ? $"Connected to {link.Name}"
+            : links.FirstOrDefault(l => l.Problem.Length > 0)?.Problem ?? "Not connected to a simulator";
     }
 
     void FindAirport()
@@ -148,12 +151,12 @@ public partial class MainWindow : Window
     {
         Network = (string)NetworkBox.SelectedItem,
         Volume = VolumeSlider.Value,
-        PlayOverNetworkAtis = PlayOverBox.IsChecked == true,
-        IgnoreAircraftVolume = IgnoreVolumeBox.IsChecked == true
+        PlayOverNetworkAtis = PlayOverBox.IsChecked == true
     }.Save(SettingsFile);
 
     void ShowLabels()
     {
+        VolumeLabel.Text = $"Volume {VolumeSlider.Value * 100:F0}%";
         DistanceLabel.Text = $"Distance: {DistanceSlider.Value:F0} NM";
         HeightLabel.Text = $"Height: {HeightSlider.Value:N0} ft (range {RadioRange(HeightSlider.Value):F0} NM)";
         simulator.DistanceNm = DistanceSlider.Value;
@@ -166,18 +169,18 @@ public partial class MainWindow : Window
     void ShowStatus()
     {
         ShowLinks(on && Developer ? session!.Status : SessionStatus.Nothing);
-        if (!on) { Show("OFF", Gray, "Radio is off", UsesSimulator ? "Turn the radio on." : "Choose an airport and turn the radio on."); return; }
-        if (UsesSimulator && radio == null) { Show("NO SIMULATOR", Gray, "Waiting for the simulator", "Start a flight in MSFS or X-Plane. The app connects by itself."); return; }
-        if (!UsesSimulator && simulator.Airport == null) { Show("NOTHING", Gray, "Unknown airport", "Enter a four-letter code, such as LKPR."); return; }
+        if (!on) { Show("Off", Gray, "Radio is off", UsesSimulator ? "Turn the radio on." : "Choose an airport and turn the radio on."); return; }
+        if (UsesSimulator && radio == null) { Show("No simulator", Gray, "Waiting for the simulator", "Start a flight in MSFS or X-Plane. The app connects by itself."); return; }
+        if (!UsesSimulator && simulator.Airport == null) { Show("Unknown code", Gray, "Unknown airport", "Enter a four-letter code, such as LKPR."); return; }
         var s = session!.Status;
-        if (s.Airport == null && UsesSimulator) { Show("LISTENING", Gray, "No ATIS on this frequency", "Tune an ATIS frequency on COM1 or COM2. If its airport is far away, come closer or climb."); return; }
-        if (s.Airport == null) { Show("OUT OF RANGE", Gray, simulator.Airport!.Name, "Come closer or climb."); return; }
-        if (s.Decision is not { } d) { Show("CHECKING", Gray, s.Airport.Name, Developer && s.Problems.Count > 0 ? string.Join(" ", s.Problems) : "Comparing the sources."); return; }
+        if (s.Airport == null && UsesSimulator) { Show("Listening", Gray, "No ATIS on this frequency", "Tune an ATIS frequency on COM1 or COM2. If its airport is far away, come closer or climb."); return; }
+        if (s.Airport == null) { Show("Out of range", Gray, simulator.Airport!.Name, "Come closer or climb."); return; }
+        if (s.Decision is not { } d) { Show("Checking", Gray, s.Airport.Name, Developer && s.Problems.Count > 0 ? string.Join(" ", s.Problems) : "Comparing the sources."); return; }
 
-        var (badge, color) = d.Outcome switch { Outcome.Real => ("REAL ATIS", Green), Outcome.Generated when d.Parts.Any(p => p.Name.StartsWith("Runway") && p.Origin == Origin.Verified) => ("GENERATED, RUNWAY VERIFIED", Blue),
-            Outcome.Generated when d.Parts.Any(p => p.Name.StartsWith("Runway") && p.Origin == Origin.Missing) => ("GENERATED, NO RUNWAY", Amber),
-            Outcome.Generated => ("GENERATED, RUNWAY ESTIMATED", Amber), _ => ("SILENT", Gray) };
-        if (UsesSimulator && radio!.Volume == 0 && d.Outcome != Outcome.Silent) (badge, color) = ("RADIO TURNED DOWN", Amber);
+        var (badge, color) = d.Outcome switch { Outcome.Real => ("Real ATIS", Green), Outcome.Generated when d.Parts.Any(p => p.Name.StartsWith("Runway") && p.Origin == Origin.Verified) => ("Generated, runway seen in use", Blue),
+            Outcome.Generated when d.Parts.Any(p => p.Name.StartsWith("Runway") && p.Origin == Origin.Missing) => ("Generated, no runway", Amber),
+            Outcome.Generated => ("Generated, runway estimated", Amber), _ => ("Silent", Gray) };
+        if (UsesSimulator && radio!.Volume == 0 && d.Outcome != Outcome.Silent) (badge, color) = (VolumeSlider.Value == 0 ? "The volume in this app is at zero" : "Radio turned down in the aircraft", Amber);
         if (!Developer)
         {
             string text = d.Outcome switch
@@ -241,7 +244,7 @@ public partial class MainWindow : Window
 
     void AddLink(string text, Uri url)
     {
-        var link = new Hyperlink(new Run(text)) { NavigateUri = url, ToolTip = url.ToString() };
+        var link = new Hyperlink(new Run(text)) { NavigateUri = url, ToolTip = url.ToString(), Foreground = Green };
         link.RequestNavigate += (_, e) => Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
         SourceLinks.Inlines.Add(link);
     }
@@ -254,7 +257,11 @@ public partial class MainWindow : Window
         Reason.Text = reason;
         SourceLine.Text = source;
         if (AtisText.Text != text) AtisText.Text = text;
-        PartsTitle.Visibility = parts?.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        AtisText.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShowValues(text, parts);
+        PartsButton.Visibility = parts?.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        PartsButton.Content = showParts ? "Hide where this comes from" : "Show where this comes from";
+        PartsPanel.Visibility = showParts ? Visibility.Visible : Visibility.Collapsed;
         PartsList.ItemsSource = parts?.Select(p => p.Origin switch
         {
             Origin.Real => new CheckRow("Real", Green, p.Name, p.Detail),
@@ -272,6 +279,25 @@ public partial class MainWindow : Window
         }).ToList();
     }
 
+    // What a pilot writes down. The guesses are marked right at the value, not only in the details.
+    void ShowValues(string text, IReadOnlyList<Part>? parts)
+    {
+        var a = AtisReadout.From(text);
+        LetterPanel.Visibility = a.Letter != null ? Visibility.Visible : Visibility.Collapsed;
+        LetterText.Text = a.Letter;
+        (LetterNote.Text, LetterNote.Foreground) = parts?.Any(p => p.Origin == Origin.Invented) == true ? ("made up", Red) : ("real", Green);
+        bool guessed = parts?.Any(p => p.Name.StartsWith("Runway") && p.Origin == Origin.Estimated) == true;
+        bool leftOut = parts?.Any(p => p.Name.StartsWith("Runway") && p.Origin == Origin.Missing) == true;
+        ValueCell Cell(string name, string? value) => new(name, value ?? "–", value == null ? "see the text" : "", Gray);
+        ValueCell[] cells = text.Length == 0 ? [] :
+        [
+            a.Runway != null ? new("Runway", a.Runway, guessed ? "estimated" : "", Amber) : new("Runway", "–", leftOut ? "not known" : "see the text", Gray),
+            Cell("Wind", a.Wind), Cell(a.Inches ? "Altimeter" : "QNH", a.Pressure), Cell("Temperature / dew point", a.Temperature), Cell("Visibility", a.Visibility)
+        ];
+        if (ValueList.ItemsSource is not ValueCell[] shown || !shown.SequenceEqual(cells)) ValueList.ItemsSource = cells;
+    }
+
+    void PartsClicked(object sender, RoutedEventArgs e) { showParts = !showParts; ShowStatus(); }
     void AirportChanged(object sender, TextChangedEventArgs e) { if (database != null) FindAirport(); }
     void FrequencyChanged(object sender, SelectionChangedEventArgs e) { if (FrequencyBox.SelectedItem is FrequencyItem f) simulator.Mhz = f.Mhz; }
     void PositionChanged(object sender, RoutedPropertyChangedEventArgs<double> e) { if (IsInitialized) ShowLabels(); }

@@ -4,7 +4,7 @@ Tune an ATIS frequency in Microsoft Flight Simulator or X-Plane. When nobody is 
 
 - Uses the real-world ATIS when it is recent and agrees with the METAR
 - Otherwise builds one from the METAR and estimates the runway from live traffic
-- Works at more than 4,600 airports worldwide, every one with a current METAR
+- Knows the ATIS frequency of about 1,370 airports with a current METAR; the simulator adds the ones it knows itself
 - Reads every text back before playing it and stays silent when anything in it is not in the sources
 - Follows the official order and wording: FAA JO 7110.65 in North America, ICAO Annex 11 / SERA.9010 elsewhere, with magnetic wind
 - Says where each part comes from: real, verified, estimated or made up
