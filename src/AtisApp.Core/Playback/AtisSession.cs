@@ -49,7 +49,7 @@ public class AtisSession(AirportDatabase database, AirportReporter reporter, Ati
     /// <summary>The work started by the last update, for tests.</summary>
     public Task Refreshing => refresh;
 
-    /// <param name="chosen">Airport picked by its code, for airports without a known ATIS frequency. Used when no frequency is tuned (0).</param>
+    /// <param name="chosen">Airport picked by its code, used when no frequency is tuned (0).</param>
     public void Update(RadioState? radio, DateTime now, Airport? chosen = null)
     {
         var found = radio == null ? null : radio.Mhz == 0 ? InRange(chosen, radio) : Find(radio);
@@ -61,7 +61,7 @@ public class AtisSession(AirportDatabase database, AirportReporter reporter, Ati
         }
         if (airport == null || radio == null) return;
 
-        double signal = RadioRange.Signal(RadioRange.DistanceNm(radio.Lat, radio.Lon, airport.Lat, airport.Lon), radio.AltitudeFeet - airport.ElevationFeet);
+        double signal = SignalOf(airport, radio);
         output.Signal = signal;
         output.Volume = radio.Volume;
         Status = Status with { Airport = airport, Signal = signal };
@@ -84,15 +84,17 @@ public class AtisSession(AirportDatabase database, AirportReporter reporter, Ati
     Airport? Find(RadioState r) =>
         database.FindByFrequency(r.Mhz, r.Lat, r.Lon, r.AltitudeFeet) ?? (r.Station == null ? null : InRange(database.Find(r.Station), r));
 
-    static Airport? InRange(Airport? a, RadioState radio) =>
-        a != null && RadioRange.Signal(RadioRange.DistanceNm(radio.Lat, radio.Lon, a.Lat, a.Lon), radio.AltitudeFeet - a.ElevationFeet) > 0 ? a : null;
+    static Airport? InRange(Airport? a, RadioState radio) => a != null && SignalOf(a, radio) > 0 ? a : null;
+
+    static double SignalOf(Airport a, RadioState radio) =>
+        RadioRange.Signal(RadioRange.DistanceNm(radio.Lat, radio.Lon, a.Lat, a.Lon), radio.AltitudeFeet - a.ElevationFeet);
 
     async Task RefreshAsync(Airport a, AtisKind kind, DateTime now, CancellationToken token)
     {
         try
         {
             var report = await reporter.GetAsync(a, settings.Network, token);
-            token.ThrowIfCancellationRequested();   // the pilot tuned away meanwhile
+            token.ThrowIfCancellationRequested();
             var decision = decider.Decide(report, kind, settings.Decision, now);
             Status = Status with { Decision = decision, Problems = report.Problems, Answers = report.Answers };
             Decided?.Invoke(report, decision);
@@ -102,9 +104,8 @@ public class AtisSession(AirportDatabase database, AirportReporter reporter, Ati
             else await output.PlayAsync(AtisSpeech.ToSpeech(decision.Text, SpokenNames.For(a)), a.Icao, token);
         }
         catch (OperationCanceledException) { }
-        catch (Exception e)
+        catch (Exception e)   // most likely no voice or no sound device
         {
-            // No voice or no sound device. Show it and try again at the next refresh.
             if (token.IsCancellationRequested) return;
             playing = "";
             Status = Status with { Problems = [.. Status.Problems, e.Message] };
@@ -126,8 +127,9 @@ public class AtisSession(AirportDatabase database, AirportReporter reporter, Ati
     /// <summary>Large airports broadcast arrivals and departures on different frequencies.</summary>
     public static AtisKind Kind(Airport airport, double mhz)
     {
-        string d = (airport.Frequencies.FirstOrDefault(f => f.Kind == BroadcastKind.Atis && AirportDatabase.SameChannel(f.Mhz, mhz))?.Description ?? "").ToUpperInvariant();
-        bool arrival = d.Contains("ARR"), departure = d.Contains("DEP");
+        var tuned = airport.Frequencies.FirstOrDefault(f => f.Kind == BroadcastKind.Atis && AirportDatabase.SameChannel(f.Mhz, mhz));
+        string description = tuned?.Description.ToUpperInvariant() ?? "";
+        bool arrival = description.Contains("ARR"), departure = description.Contains("DEP");
         return arrival == departure ? AtisKind.Combined : arrival ? AtisKind.Arrival : AtisKind.Departure;
     }
 }

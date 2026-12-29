@@ -23,6 +23,6 @@ public record UserSettings
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             File.WriteAllText(file, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // the choices are then forgotten, nothing worse
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 }

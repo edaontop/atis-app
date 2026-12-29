@@ -68,7 +68,8 @@ public class AirportDatabaseTests
     [InlineData("2026-12-27", "24_Dec_2026")]
     [InlineData("2027-01-20", "24_Dec_2026")]
     [InlineData("2027-01-21", "21_Jan_2027")]
-    public void Finds_the_current_FAA_cycle(string date, string expected) => Assert.Contains(expected, FaaFrequencies.Url(DateTime.Parse(date)));
+    public void Finds_the_current_FAA_cycle(string date, string expected) =>
+        Assert.Contains(expected, FaaFrequencies.Url(DateTime.Parse(date)));
 
     [Theory]
     [InlineData(122.16, 122.160, true)]

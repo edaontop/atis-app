@@ -21,37 +21,47 @@ public static partial class RunwayPicker
         int total = landings.Values.Sum();
         if (total >= 2)
         {
-            // One aircraft can be a mistake, so prefer runways with at least two
+            // A single aircraft may be a sidestep or a bad position
             var used = landings.Where(l => l.Value >= 2).ToList();
             if (used.Count == 0) used = landings.ToList();
             var headings = used.Select(u => Heading(airport, u.Key)).ToList();
             if (used.All(u => u.Value >= 2) || headings.All(h => Angle(h, headings[0]) < 10))
-                return new(used.OrderByDescending(u => u.Value).Select(u => u.Key).ToList(), RunwayBasis.Traffic, $"{total} aircraft in 30 minutes") { Seen = true };
+            {
+                var names = used.OrderByDescending(u => u.Value).Select(u => u.Key).ToList();
+                return new(names, RunwayBasis.Traffic, $"{total} aircraft in 30 minutes") { Seen = true };
+            }
         }
-        if (total == 1 && (wind?.Direction is not { } d || wind.Knots < CalmKnots || Angle(d, Heading(airport, landings.Keys.First())) <= 90))
-            return new([landings.Keys.First()], RunwayBasis.Traffic, "1 aircraft, and it agrees with the wind");
+        if (total == 1)
+        {
+            string name = landings.Keys.First();
+            if (wind?.Direction is not { } from || wind.Knots < CalmKnots || Angle(from, Heading(airport, name)) <= 90)
+                return new([name], RunwayBasis.Traffic, "1 aircraft, and it agrees with the wind");
+        }
 
-        // Runways stay in use for hours, so an ATIS that is too old to play is still a better hint than the wind
         if (earlier != null)
         {
-            var named = FindInText(earlier.Text).SelectMany(n => airport.Runways.Where(r => Matches(n, r.Name))).DistinctBy(r => r.Name).ToList();
+            var named = FindInText(earlier.Text)
+                .SelectMany(n => airport.Runways.Where(r => Matches(n, r.Name)))
+                .DistinctBy(r => r.Name).ToList();
             bool againstWind = wind is { Direction: { } w, Knots: > 5 } && named.Any(r => Angle(w, r.TrueHeading) > 90);
-            if (named.Count > 0 && !againstWind) return new(named.Select(r => r.Name).ToList(), RunwayBasis.EarlierAtis, $"the real ATIS of {earlier.Time:HH:mm}Z");
+            if (named.Count > 0 && !againstWind)
+                return new(named.Select(r => r.Name).ToList(), RunwayBasis.EarlierAtis, $"the real ATIS of {earlier.Time:HH:mm}Z");
         }
 
         if (wind?.Direction is not { } direction || wind.Knots < CalmKnots || airport.Runways.Count == 0)
             return new([], RunwayBasis.None, "no aircraft and no clear wind");
-        // Airliners do not use the short runways, however good the wind
+
+        // Airliners do not use the short runways
         double longest = airport.Runways.Max(r => r.LengthFeet);
         var candidates = airport.Runways.Where(r => r.LengthFeet >= longest * 0.7).ToList();
-        // A runway without an ILS next to ones that have it is often for departures only, like 18 in Frankfurt
+        // Next to ILS runways, one without it is often for departures only (18 in Frankfurt)
         var withIls = candidates.Where(r => r.HasIls && Angle(direction, r.TrueHeading) <= 90).ToList();
         var best = (withIls.Count > 0 ? withIls : candidates)
             .OrderBy(r => Math.Round(Angle(direction, r.TrueHeading) / 10)).ThenByDescending(r => r.LengthFeet).First();
         return new([best.Name], RunwayBasis.Wind, $"wind {direction:000} at {wind.Knots:F0} knots");
     }
 
-    /// <summary>Runways named in ATIS text. Notices are skipped, because they talk about closed runways too.</summary>
+    /// <summary>Runways named in ATIS text, except in the notices, which list closed ones too.</summary>
     public static IReadOnlyList<string> FindInText(string text)
     {
         text = Notices().Split(text)[0].Replace("(", " ").Replace(")", " ");
@@ -64,15 +74,21 @@ public static partial class RunwayPicker
     }
 
     /// <summary>"ILS", "RNP"... as named in ATIS text, or null.</summary>
-    public static string? FindApproach(string text) => ApproachType().Match(text) is { Success: true } m ? m.Groups[1].Value.Replace("VIS", "VISUAL").Replace("UALUAL", "UAL") : null;
+    public static string? FindApproach(string text)
+    {
+        var m = ApproachType().Match(text);
+        if (!m.Success) return null;
+        return m.Groups[1].Value == "VIS" ? "VISUAL" : m.Groups[1].Value;
+    }
 
     /// <summary>"4R" and "04R" are the same. A name without a letter, as in "runways 24 and 25", covers all its parallels.</summary>
     public static bool Matches(string mentioned, string runway)
     {
         string a = mentioned.TrimStart('0'), b = runway.TrimStart('0');
-        return a == b || char.IsDigit(a[^1]) && a == b.TrimEnd('L', 'R', 'C') || char.IsDigit(b[^1]) && b == a.TrimEnd('L', 'R', 'C');
+        return a == b || a == b.TrimEnd('L', 'R', 'C') || b == a.TrimEnd('L', 'R', 'C');
     }
 
+    /// <summary>Difference of two directions, 0 to 180.</summary>
     public static double Angle(double a, double b) => Math.Abs((a - b + 540) % 360 - 180);
 
     static double Heading(Airport airport, string runway) => airport.Runways.First(r => r.Name == runway).TrueHeading;

@@ -23,7 +23,8 @@ public class WebSource
 
     public static HttpClient CreateClient()
     {
-        var http = new HttpClient(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(20) };
+        var handler = new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All };
+        var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("AtisApp/0.1 (+https://github.com/edaontop/atis-app)");
         return http;
     }
@@ -45,7 +46,10 @@ public class WebSource
             if (response.StatusCode == HttpStatusCode.NotFound) text = "";
             else text = await response.EnsureSuccessStatusCode().Content.ReadAsStringAsync(cancel);
         }
-        catch (TaskCanceledException e) when (!cancel.IsCancellationRequested) { throw new HttpRequestException("Timed out", e); }
+        catch (TaskCanceledException e) when (!cancel.IsCancellationRequested)
+        {
+            throw new HttpRequestException("Timed out", e);
+        }
         lock (cache) answers.Add(cache[url] = new SourceAnswer(url, DateTime.UtcNow, text));
         return text;
     }

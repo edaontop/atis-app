@@ -5,7 +5,7 @@ using AtisApp.Core.Sources;
 
 namespace AtisApp.Core.Playback;
 
-/// <summary>A diary of decisions, so that a person can check them against the sources. Stays on this computer.</summary>
+/// <summary>Writes decisions with all their sources to a text file for each day.</summary>
 public class DecisionLog(string folder)
 {
     const int LongestAnswer = 5000;
@@ -16,7 +16,8 @@ public class DecisionLog(string folder)
     public void Add(AirportReport report, AtisDecision decision, DateTime now)
     {
         Directory.CreateDirectory(folder);
-        File.AppendAllText(Path.Combine(folder, now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".txt"), Format(report, decision, now));
+        string file = now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".txt";
+        File.AppendAllText(Path.Combine(folder, file), Format(report, decision, now));
     }
 
     public static string Format(AirportReport report, AtisDecision decision, DateTime now)
@@ -34,10 +35,12 @@ public class DecisionLog(string folder)
         Line($"\nWHAT THE APP READ FROM THE SOURCES");
         Line($"  Network ATIS   {Stations(report.Online?.Atis)}");
         Line($"  Controllers    {Stations(report.Online?.Controllers)}");
-        Line($"  METAR          {(report.Metar is { } m ? FormattableString.Invariant($"{m.Time:HH:mm}Z {m.Text} ({m.Source})") : "none")}");
+        if (report.Metar is { } m) Line($"  METAR          {m.Time:HH:mm}Z {m.Text} ({m.Source})");
+        else Line($"  METAR          none");
         foreach (var a in report.RealAtis ?? []) Line($"  Real ATIS      {a.Kind} {a.Letter} {a.Time:HH:mm}Z {a.Text} ({a.Source})");
         if (report.RealAtis is not { Count: > 0 }) Line($"  Real ATIS      none");
-        foreach (var l in report.Landings ?? []) Line($"  Landing now    {l.Runway.Name}: {l.Aircraft.Callsign} ({l.Aircraft.Id}) {l.DistanceNm:F1} NM out, {l.Aircraft.AltitudeFeet:F0} ft, at {l.Aircraft.Lat:F4} {l.Aircraft.Lon:F4}");
+        foreach (var (a, runway, distance) in report.Landings ?? [])
+            Line($"  Landing now    {runway.Name}: {a.Callsign} ({a.Id}) {distance:F1} NM out, {a.AltitudeFeet:F0} ft, at {a.Lat:F4} {a.Lon:F4}");
         if (report.Landings is not { Count: > 0 }) Line($"  Landing now    none");
         foreach (string p in report.Problems) Line($"  PROBLEM        {p}");
         Line($"\nORIGINAL ANSWERS");

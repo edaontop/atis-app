@@ -20,7 +20,8 @@ class TextTest(AtisDecider decider)
     /// <returns>What would be said, null when silent.</returns>
     public string? Run(Airport airport, Metar metar, DateTime now)
     {
-        var d = decider.Decide(new AirportReport(airport, new NetworkAirport([], []), metar, [], null, []), AtisKind.Combined, new DecisionOptions(), now);
+        var report = new AirportReport(airport, new NetworkAirport([], []), metar, [], null, []);
+        var d = decider.Decide(report, AtisKind.Combined, new DecisionOptions(), now);
         if (d.Outcome == Outcome.Silent)
         {
             Silent++;
@@ -37,7 +38,8 @@ class TextTest(AtisDecider decider)
         foreach (string odd in Odd(speech)) Problems.Add($"{airport.Icao} \"{odd}\" {metar.Text}");
 
         // Change one digit of the finished text
-        var digits = Enumerable.Range(d.Text.IndexOf(" INFO "), d.Text.Length - d.Text.IndexOf(" INFO ")).Where(i => char.IsDigit(d.Text[i])).ToList();
+        int start = d.Text.IndexOf(" INFO ");
+        var digits = Enumerable.Range(start, d.Text.Length - start).Where(i => char.IsDigit(d.Text[i])).ToList();
         int at = digits[random.Next(digits.Count)];
         string bad = d.Text[..at] + (char)('0' + (d.Text[at] - '0' + random.Next(1, 10)) % 10) + d.Text[(at + 1)..];
         var runways = Regex.Match(d.Text, @"(?:RWY IN USE|LDG RWY) ([^.]+)\.") is { Success: true } used ? used.Groups[1].Value.Split(" AND ") : [];
@@ -50,7 +52,8 @@ class TextTest(AtisDecider decider)
     /// <summary>Digits, or abbreviations that would be spelled letter by letter.</summary>
     public static IEnumerable<string> Odd(string speech)
     {
-        string plain = Regex.Replace(speech, @"\b(?:i l s|r n p|q n h|a t c|v o r|d m e|m s l|a g l|g l s|n d b|v f r|i f r|u t c|g p s|p r m)\b", " ", RegexOptions.IgnoreCase);
+        const string Known = "i l s|r n p|q n h|a t c|v o r|d m e|m s l|a g l|g l s|n d b|v f r|i f r|u t c|g p s|p r m";
+        string plain = Regex.Replace(speech, $@"\b(?:{Known})\b", " ", RegexOptions.IgnoreCase);
         return Regex.Matches(plain, @"\S*\d\S*|\b[a-z](?: [a-z]\b)+").Select(m => m.Value).Distinct();
     }
 

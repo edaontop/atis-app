@@ -34,7 +34,9 @@ public class DecisionTests
     }
 
     [Fact] public void Network_atis_means_silence() => Assert.Equal(Outcome.Silent, Decide(real: Real(), atis: [Atis]).Outcome);
-    [Fact] public void Network_atis_can_be_played_over() => Assert.Equal(Outcome.Real, Decide(real: Real(), atis: [Atis], controllers: [Tower], playOver: true).Outcome);
+    [Fact]
+    public void Network_atis_can_be_played_over() =>
+        Assert.Equal(Outcome.Real, Decide(real: Real(), atis: [Atis], controllers: [Tower], playOver: true).Outcome);
     [Fact] public void No_metar_means_silence() => Assert.Equal(Outcome.Silent, Decide(noMetar: true).Outcome);
     [Fact] public void Real_atis_can_be_played_without_a_metar() => Assert.Equal(Outcome.Real, Decide(real: Real(), noMetar: true).Outcome);
     [Theory]
@@ -42,7 +44,8 @@ public class DecisionTests
     [InlineData("24010KT A3000. ILS RWY 18.")]          // no such runway
     [InlineData("24010KT A3000. VISUAL APCHS.")]        // no runway
     [InlineData("24010KT 10/25 A3000. ILS RWY 24R.")]   // impossible dew point
-    public void Without_a_metar_the_real_atis_must_be_complete(string text) => Assert.Equal(Outcome.Silent, Decide(real: Real(text), noMetar: true).Outcome);
+    public void Without_a_metar_the_real_atis_must_be_complete(string text) =>
+        Assert.Equal(Outcome.Silent, Decide(real: Real(text), noMetar: true).Outcome);
 
     [Theory]
     [InlineData("24010KT 10SM CLR 10/15 A3000")]
@@ -57,7 +60,8 @@ public class DecisionTests
     [InlineData("06010KT 10SM CLR 10/05 A3000", Outcome.Silent)]
     [InlineData("24010KT 10SM CLR 10/05 A2980", Outcome.Silent)]
     [InlineData("23012KT 10SM CLR 10/05 A3001", Outcome.Generated)]
-    public void Contradicting_metars_are_not_used(string second, Outcome expected) => Assert.Equal(expected, Decide(metar: Report() with { Second = Report(second) }).Outcome);
+    public void Contradicting_metars_are_not_used(string second, Outcome expected) =>
+        Assert.Equal(expected, Decide(metar: Report() with { Second = Report(second) }).Outcome);
 
     [Fact]
     public void Forecast_wind_does_not_choose_the_runway()
@@ -78,7 +82,9 @@ public class DecisionTests
         Assert.DoesNotContain(d.Parts, p => p.Name == "Part of the METAR");
     }
 
-    [Fact] public void Variable_direction_without_a_wind_is_left_out() => Assert.DoesNotContain("200V010", Decide(metar: Report("28004KYT 200V010 7000 NSC 34/10 Q1014")).Text);
+    [Fact]
+    public void Variable_direction_without_a_wind_is_left_out() =>
+        Assert.DoesNotContain("200V010", Decide(metar: Report("28004KYT 200V010 7000 NSC 34/10 Q1014")).Text);
 
     [Fact] public void Guard_lets_a_correct_text_through() => Assert.Null(Guard(GoodText));
 
@@ -95,7 +101,8 @@ public class DecisionTests
     [InlineData("RWY IN USE 24R", "RWY IN USE 18")]
     [InlineData("2050Z", "2150Z")]
     [InlineData("ACK", "BIRD ACTIVITY. ACK")]
-    public void Guard_stops_anything_that_is_not_in_the_sources(string right, string wrong) => Assert.NotNull(Guard(GoodText.Replace(right, wrong)));
+    public void Guard_stops_anything_that_is_not_in_the_sources(string right, string wrong) =>
+        Assert.NotNull(Guard(GoodText.Replace(right, wrong)));
 
     [Theory]
     [InlineData("two four zero degrees, one zero", "two four zero degrees, one one")]
@@ -114,7 +121,9 @@ public class DecisionTests
     public void Runway_pair_read_as_a_temperature_is_caught()   // a real mistake, Tokyo's "DEP RWY 05/34R"
         => Assert.NotNull(AtisGuard.CheckReal("Departure runway temperature five, dew point three four, Romeo", Report()));
 
-    [Fact] public void Real_atis_with_two_letters_is_refused() => Assert.Equal(Outcome.Generated, Decide(real: Real("24010KT 10/05 A3000. ILS RWY 24R. ADVS YOU HAVE INFO D.")).Outcome);
+    [Fact]
+    public void Real_atis_with_two_letters_is_refused() =>
+        Assert.Equal(Outcome.Generated, Decide(real: Real("24010KT 10/05 A3000. ILS RWY 24R. ADVS YOU HAVE INFO D.")).Outcome);
     [Fact] public void Old_metar_means_silence() => Assert.Equal(Outcome.Silent, Decide(metar: Report(age: 91)).Outcome);
     [Fact]
     public void Every_part_says_where_it_comes_from()
@@ -246,7 +255,9 @@ public class DecisionTests
 
     [Fact] public void Traffic_beats_wind() => Assert.Equal(["06L"], Pick("24010KT", R06L, R06L).Runways);
     [Fact] public void Two_parallels_are_both_used() => Assert.Equal(["24L", "24R"], Pick("24010KT", R24L, R24R).Runways);
-    [Fact] public void One_aircraft_against_the_wind_is_ignored() => Assert.Equal((RunwayBasis.Wind, "24R"), (Pick("24010KT", R06L).Basis, Pick("24010KT", R06L).Runways[0]));
+    [Fact]
+    public void One_aircraft_against_the_wind_is_ignored() =>
+        Assert.Equal((RunwayBasis.Wind, "24R"), (Pick("24010KT", R06L).Basis, Pick("24010KT", R06L).Runways[0]));
     [Fact] public void Wind_picks_the_longest_suitable_runway() => Assert.Equal(["24R"], Pick("26012KT").Runways);
     [Fact] public void Short_runway_is_not_picked() => Assert.NotEqual("33", Pick("33015KT").Runways[0]);
     [Theory] [InlineData("00000KT")] [InlineData("VRB04KT")] [InlineData("24002KT")]
@@ -257,7 +268,8 @@ public class DecisionTests
     [InlineData("SIMUL INSTR DEPARTURES IN PROG RWYS 24 AND 25. CTC GC ON 121.75", "24 25")]
     [InlineData("DEPG RWY25, RUNWAY 3 4 LEFT", "25 34L")]
     [InlineData("ILS 8L, ILS 9R, ILS 10. DEPG RWYS, 8R", "8L 9R 10")]
-    public void Finds_runways_in_text(string text, string expected) => Assert.Equal(expected, string.Join(" ", RunwayPicker.FindInText(text)));
+    public void Finds_runways_in_text(string text, string expected) =>
+        Assert.Equal(expected, string.Join(" ", RunwayPicker.FindInText(text)));
 
     [Fact]
     public void Landings_expire_and_count_once()

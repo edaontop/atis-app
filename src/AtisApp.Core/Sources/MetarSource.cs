@@ -17,7 +17,6 @@ public partial class MetarSource(WebSource web)
     /// <param name="station">Code of the weather station at the airport, when it differs from the airport's own.</param>
     public async Task<Metar?> GetAsync(string icao, string? station = null, CancellationToken cancel = default)
     {
-        // The US weather service, then VATSIM. The newer report wins, and one failed source does not matter.
         string ids = station == null ? icao : $"{icao},{station}";
         var official = web.GetAsync($"https://aviationweather.gov/api/data/metar?ids={ids}", Keep, cancel);
         var backup = web.GetAsync($"https://metar.vatsim.net/{ids}", Keep, cancel);
@@ -30,17 +29,24 @@ public partial class MetarSource(WebSource web)
         }
         if (found.Count == 0)
         {
-            // The plain files of the US weather service have a few more stations and work when its main service is down
-            try { if (Find(await web.GetAsync($"https://tgftp.nws.noaa.gov/data/observations/metar/stations/{station ?? icao}.TXT", Keep, cancel), "tgftp.nws.noaa.gov") is { } metar) return metar; }
+            // Has a few more stations and works when the main service is down
+            string url = $"https://tgftp.nws.noaa.gov/data/observations/metar/stations/{station ?? icao}.TXT";
+            try { if (Find(await web.GetAsync(url, Keep, cancel), "tgftp.nws.noaa.gov") is { } metar) return metar; }
             catch (HttpRequestException e) { failure ??= e; }
             return failure == null ? null : throw failure;
         }
-        var best = found.MaxBy(m => m.Time)!;   // the first one when both have the same time
+        var best = found.MaxBy(m => m.Time)!;
         return best with { Second = found.FirstOrDefault(m => m != best && m.Time == best.Time) };
 
-        Metar? Find(string text, string source) => text.Split('\n')
-            .Select(line => Parse(line, icao, source, DateTime.UtcNow) ?? (station == null ? null : Parse(line, station, source, DateTime.UtcNow) is { } m ? m with { Icao = icao, Source = $"{source}, station {station}" } : null))
-            .OfType<Metar>().MaxBy(m => m.Time);
+        Metar? Find(string text, string source) =>
+            text.Split('\n').Select(line => Read(line, source)).OfType<Metar>().MaxBy(m => m.Time);
+
+        Metar? Read(string line, string source)
+        {
+            if (Parse(line, icao, source, DateTime.UtcNow) is { } own) return own;
+            if (station == null || Parse(line, station, source, DateTime.UtcNow) is not { } near) return null;
+            return near with { Icao = icao, Source = $"{source}, station {station}" };
+        }
     }
 
     public static Metar? Parse(string text, string icao, string source, DateTime now)

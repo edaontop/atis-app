@@ -39,8 +39,11 @@ public class XPlane(int port = 49000) : SimulatorLink
                         values[index] = BinaryPrimitives.ReadSingleLittleEndian(packet.AsSpan(i + 4));
                 if (values.Any(v => v == null)) continue;
                 double V(int i) => values[i]!.Value;
-                RadioState Com(string name, int i) =>
-                    new(ToMhz(V(i)), V(0), V(1), V(2) * FeetPerMeter, V(i + 1) > 0 && V(i + 2) > 0 ? Math.Clamp(V(i + 3), 0, 1) : 0) { Name = name };
+                RadioState Com(string name, int i)
+                {
+                    bool heard = V(i + 1) > 0 && V(i + 2) > 0;
+                    return new(ToMhz(V(i)), V(0), V(1), V(2) * FeetPerMeter, heard ? Math.Clamp(V(i + 3), 0, 1) : 0) { Name = name };
+                }
                 report([Com("COM1", 3), Com("COM2", 7)]);
             }
         }

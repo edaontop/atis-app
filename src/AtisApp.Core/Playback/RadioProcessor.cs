@@ -13,10 +13,10 @@ public class RadioProcessor(int rate, double noise)
     public double Process(double voice, double signal)
     {
         double lost = 1 - signal;
-        fading += (random.NextDouble() * 2 - 1 - fading) * 6.0 / rate;          // slow random flutter
+        fading += (random.NextDouble() * 2 - 1 - fading) * 6.0 / rate;
         double level = Math.Clamp(signal * 2.5 + fading * 25 * lost, 0, 1);
         double hiss = noise * 2.5 + lost * lost * 0.7;
-        double squelch = Math.Min(1, signal / 0.06);                            // the receiver mutes when nothing is left
+        double squelch = Math.Min(1, signal / 0.06);
         double x = (Math.Tanh(voice * 2.2) * 0.8 * level + (random.NextDouble() * 2 - 1) * hiss) * squelch;
         foreach (var f in filters) x = f.Next(x);
         return x;

@@ -47,5 +47,7 @@ public class AtisGuruTests(ITestOutputHelper output)
     public void Other_layouts_are_read_correctly(string text, string expected)
         => Assert.Contains(expected, AtisSpeech.ToSpeech(AtisGuru.Clean(text), "test"), StringComparison.OrdinalIgnoreCase);
 
-    [Fact] public void Page_without_atis_is_empty() => Assert.Empty(AtisGuru.Parse("<h1>D-ATIS for LKTB</h1><p><em>No ATIS available...</em></p>", "LKTB"));
+    [Fact]
+    public void Page_without_atis_is_empty() =>
+        Assert.Empty(AtisGuru.Parse("<h1>D-ATIS for LKTB</h1><p><em>No ATIS available...</em></p>", "LKTB"));
 }

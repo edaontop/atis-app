@@ -13,9 +13,11 @@ public static class WindowsVoice
     {
         bool american = icao.StartsWith('K') || icao.StartsWith('P');
         using var s = new SpeechSynthesizer { Rate = american ? 1 : 0 };
-        var voices = s.GetInstalledVoices().Where(v => v.Enabled).Select(v => v.VoiceInfo).OfType<VoiceInfo>().Where(v => v.Culture?.TwoLetterISOLanguageName == "en").ToList();
+        var voices = s.GetInstalledVoices().Where(v => v.Enabled).Select(v => v.VoiceInfo).OfType<VoiceInfo>()
+            .Where(v => v.Culture?.TwoLetterISOLanguageName == "en").ToList();
         if (voices.Count == 0) throw new InvalidOperationException("Windows has no English voice installed.");
-        s.SelectVoice((voices.FirstOrDefault(v => v.Culture?.Name == (american ? "en-US" : "en-GB")) ?? voices[0]).Name!);
+        string accent = american ? "en-US" : "en-GB";
+        s.SelectVoice((voices.FirstOrDefault(v => v.Culture?.Name == accent) ?? voices[0]).Name!);
         using var data = new MemoryStream();
         s.SetOutputToAudioStream(data, new SpeechAudioFormatInfo(Rate, AudioBitsPerSample.Sixteen, AudioChannel.Mono));
         s.Speak(text);

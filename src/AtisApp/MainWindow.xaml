@@ -71,7 +71,7 @@
                 <TextBlock Text="Tune from" Margin="0,18,0,6" />
                 <ListBox x:Name="SourceBox" Style="{StaticResource Segments}" SelectionChanged="SourceChanged" AutomationProperties.Name="Tune from" />
 
-                <Button x:Name="PowerButton" Content="Turn radio on" Padding="10" Margin="0,20,0,0" HorizontalAlignment="Stretch" Click="PowerClicked" IsEnabled="False" />
+                <Button x:Name="PowerButton" Content="Start listening" Padding="10" Margin="0,20,0,0" HorizontalAlignment="Stretch" Click="PowerClicked" IsEnabled="False" />
                 <Button x:Name="LogButton" Content="Open log folder" Padding="8" Margin="0,8,0,0" HorizontalAlignment="Stretch" Click="LogClicked" />
             </StackPanel>
         </ScrollViewer>

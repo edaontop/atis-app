@@ -7,10 +7,8 @@ public record Airport(string Icao, string Name, double Lat, double Lon, double E
     /// <summary>Code of the weather station at the airport, when it reports under another code. Checked by position and name.</summary>
     public string? WeatherStation { get; init; }
 
-    /// <summary>Degrees to subtract from the wind direction of a METAR to get the one an ATIS says.
-    /// Zero in the Arctic, where runways like "16T" and winds are true, and in Brazil, where the real ATIS repeats the METAR.
-    /// Also zero when the difference is small: the METAR is already rounded to ten degrees, so taking away 5 in Prague
-    /// would always move the wind by a whole 10, and the real ATIS there says what the METAR says.</summary>
+    /// <summary>Degrees to subtract from the METAR wind direction to get the one in the ATIS.
+    /// Zero where the real ATIS repeats the METAR: in the Arctic (runways like "16T"), in Brazil and where the variation is small.</summary>
     public double Variation
     {
         get

@@ -20,6 +20,7 @@ static class FaaFrequencies
     public static string Url(DateTime now)
     {
         var cycle = KnownCycle.AddDays(Math.Floor((now - KnownCycle).TotalDays / 28) * 28);
-        return "https://nfdc.faa.gov/webContent/28DaySub/extra/" + cycle.ToString("dd_MMM_yyyy", CultureInfo.InvariantCulture) + "_FRQ_CSV.zip";
+        string date = cycle.ToString("dd_MMM_yyyy", CultureInfo.InvariantCulture);
+        return $"https://nfdc.faa.gov/webContent/28DaySub/extra/{date}_FRQ_CSV.zip";
     }
 }

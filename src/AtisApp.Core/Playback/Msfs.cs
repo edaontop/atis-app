@@ -62,16 +62,24 @@ public class Msfs(string pipeName = Msfs.PipeName) : SimulatorLink
                 Text(w, "HK", 3);
                 foreach (int version in new[] { 11, 0, 62651, 3 }) w.Write(version);
             });
-            // One request per variable: when an aircraft or an older simulator does not know one, the others still work
+            // One request per variable, so that an unknown one does not break the others
             for (int n = 0; n < Variables.Length; n++)
             {
                 int i = n;
                 var (name, unit) = Variables[i];
-                await Send(AddToDefinition, w => { w.Write(i); Text(w, name, 256); Text(w, unit ?? "", 256); w.Write(unit == null ? String8 : Float64); w.Write(0f); w.Write(uint.MaxValue); });
+                await Send(AddToDefinition, w =>
+                {
+                    w.Write(i);
+                    Text(w, name, 256);
+                    Text(w, unit ?? "", 256);
+                    w.Write(unit == null ? String8 : Float64);
+                    w.Write(0f);
+                    w.Write(uint.MaxValue);
+                });
                 await Send(RequestData, w => { foreach (int x in new[] { i, i, 0, EverySecond, 0, 0, 0, 0 }) w.Write(x); });
             }
         }
-        // Read while asking: if both sides waited for the other one to read, nothing would ever come
+        // Not awaited here: both sides would wait for the other one to read
         var asking = AskAsync();
 
         var values = new object?[Variables.Length];
@@ -89,14 +97,17 @@ public class Msfs(string pipeName = Msfs.PipeName) : SimulatorLink
             if (type != ObjectData || data.Length < 36) continue;
             int index = BinaryPrimitives.ReadInt32LittleEndian(data);
             if (index < 0 || index >= values.Length) continue;
-            values[index] = Variables[index].Unit == null ? Encoding.Latin1.GetString(data, 28, 8).Split('\0')[0].Trim() : BinaryPrimitives.ReadDoubleLittleEndian(data.AsSpan(28));
+            values[index] = Variables[index].Unit == null
+                ? Encoding.Latin1.GetString(data, 28, 8).Split('\0')[0].Trim()
+                : BinaryPrimitives.ReadDoubleLittleEndian(data.AsSpan(28));
             if (values[0] is not double lat || values[1] is not double lon || values[2] is not double feet) continue;
 
             RadioState? Radio(int n)
             {
                 int i = Common + PerRadio * (n - 1);
                 if (values[i] is not double mhz) return null;
-                bool receives = values[i + 1] is not 0.0, works = values[i + 3] is not (1.0 or 2.0 or 3.0);   // missing, without power, failed
+                bool receives = values[i + 1] is not 0.0;
+                bool works = values[i + 3] is not (1.0 or 2.0 or 3.0);   // missing, without power, failed
                 double volume = values[i + 2] is double percent ? Math.Clamp(percent / 100, 0, 1) : 1;
                 return new RadioState(ToMhz(mhz), lat, lon, feet, receives && works ? volume : 0)
                 {

@@ -12,7 +12,7 @@ Tune an ATIS frequency in Microsoft Flight Simulator or X-Plane. When nobody is 
 - Knows who is online on VATSIM and IVAO
 - Plays on your PC only and never transmits on the network
 
-**Status:** early development. The connections to MSFS 2020/2024 and X-Plane 11/12 are built; MSFS works in a first test, X-Plane has only been tested with a pretend simulator. Without a simulator, choose "By hand" in the window. The build plan is in [PLAN.md](PLAN.md) (in Czech).
+**Status:** early development. The connections to MSFS 2020/2024 and X-Plane 11/12 are built; MSFS works in a first test, X-Plane has only been tested with a pretend simulator. Without a simulator, choose "By hand" in the window.
 
 For flight simulation only. Not affiliated with VATSIM or IVAO.
 

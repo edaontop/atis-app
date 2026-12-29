@@ -2,32 +2,47 @@ using System.Text.RegularExpressions;
 
 namespace AtisApp.Core.Decisions;
 
-/// <summary>The values a pilot writes down, taken from the text that is being read.
-/// A value is null when the text does not have it, or has several different ones: then only the text itself is right.</summary>
-public partial record AtisReadout(string? Letter, string? Runway, string? Wind, string? Pressure, bool Inches, string? Temperature, string? Visibility)
+/// <summary>The values a pilot writes down. Null when the text has none, or several different ones.</summary>
+public partial record AtisReadout(
+    string? Letter, string? Runway, string? Wind, string? Pressure, bool Inches, string? Temperature, string? Visibility)
 {
     public static AtisReadout From(string text)
     {
-        // A closed runway must never look like the one in use
-        var runways = Closed().IsMatch(text) ? [] : RunwayPicker.FindInText(text).Concat(Separate().Matches(text).Select(m => m.Groups[1].Value)).Distinct().ToList();
         string? altimeter = Only(Altimeter(), text, m => $"{m.Groups[1].Value}.{m.Groups[2].Value}");
         return new(
-            Only(Info(), text, m => m.Groups[1].Value),
-            InUse().Match(text) is { Success: true } use && !Closed().IsMatch(text) && runways.All(r => use.Value.Contains(r)) ? use.Groups[1].Value.Replace(" AND ", ", ")
-                : runways.Count == 1 ? runways[0] : null,
-            Only(WindGroup(), text, m => int.Parse(m.Groups[2].Value) == 0 ? "Calm"
-                : $"{(m.Groups[1].Value == "VRB" ? "Variable" : m.Groups[1].Value + "°")} {int.Parse(m.Groups[2].Value)}{(m.Groups[3].Success ? $" gusts {int.Parse(m.Groups[3].Value)}" : "")} {(m.Groups[4].Value == "KT" ? "kt" : "m/s")}"),
-            altimeter ?? Only(Qnh(), text, m => m.Groups[1].Value),
-            altimeter != null,
-            Only(Temperatures(), text, m => $"{Degrees(m.Groups[1].Value)} / {Degrees(m.Groups[2].Value)} °C"),
-            Only(Visibilities(), text, m => m.Value switch
-            {
-                "CAVOK" => "CAVOK",
-                "9999" => "10 km",
-                var v when v.EndsWith("SM") => v[..^2].Replace("M", "under ") + " SM",
-                var v when v.EndsWith("KM") => v[4..^2] + " km",
-                var v => v[4..^1] + " m"
-            }));
+            Letter: Only(Info(), text, m => m.Groups[1].Value),
+            Runway: FindRunway(text),
+            Wind: Only(WindGroup(), text, ShowWind),
+            Pressure: altimeter ?? Only(Qnh(), text, m => m.Groups[1].Value),
+            Inches: altimeter != null,
+            Temperature: Only(Temperatures(), text, m => $"{Degrees(m.Groups[1].Value)} / {Degrees(m.Groups[2].Value)} °C"),
+            Visibility: Only(Visibilities(), text, m => ShowVisibility(m.Value)));
+    }
+
+    static string? FindRunway(string text)
+    {
+        // The closed one could be taken for the one in use
+        if (Closed().IsMatch(text)) return null;
+        var runways = RunwayPicker.FindInText(text).Union(Separate().Matches(text).Select(m => m.Groups[1].Value)).ToList();
+        if (InUse().Match(text) is { Success: true } use && runways.All(use.Value.Contains)) return use.Groups[1].Value.Replace(" AND ", ", ");
+        return runways.Count == 1 ? runways[0] : null;
+    }
+
+    static string ShowWind(Match m)
+    {
+        int speed = int.Parse(m.Groups[2].Value);
+        if (speed == 0) return "Calm";
+        string direction = m.Groups[1].Value == "VRB" ? "Variable" : m.Groups[1].Value + "°";
+        string gusts = m.Groups[3].Success ? $" gusts {int.Parse(m.Groups[3].Value)}" : "";
+        return $"{direction} {speed}{gusts} {(m.Groups[4].Value == "KT" ? "kt" : "m/s")}";
+    }
+
+    static string ShowVisibility(string code)
+    {
+        if (code == "CAVOK") return code;
+        if (code == "9999") return "10 km";
+        if (code.EndsWith("SM")) return code[..^2].Replace("M", "under ") + " SM";
+        return code.EndsWith("KM") ? code[4..^2] + " km" : code[4..^1] + " m";
     }
 
     static string? Only(Regex pattern, string text, Func<Match, string> show) =>

@@ -5,14 +5,16 @@ namespace AtisApp.Core.Decisions;
 /// <param name="Direction">Null when variable.</param>
 public record Wind(int? Direction, double Knots);
 
-/// <summary>Reads the numbers the checks need. Works for both METAR and ATIS text.</summary>
+/// <summary>Finds wind and pressure in METAR or ATIS text.</summary>
 public static partial class WeatherValues
 {
+    public const double KnotsPerMps = 1.94384;
+
     public static Wind? FindWind(string text)
     {
         var m = WindPattern().Match(text);
         if (!m.Success) return null;
-        double speed = int.Parse(m.Groups[2].Value) * (m.Groups[3].Value == "MPS" ? 1.94384 : 1);
+        double speed = int.Parse(m.Groups[2].Value) * (m.Groups[3].Value == "MPS" ? KnotsPerMps : 1);
         return new Wind(m.Groups[1].Value == "VRB" ? null : int.Parse(m.Groups[1].Value), speed);
     }
 

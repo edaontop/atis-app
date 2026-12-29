@@ -2,8 +2,7 @@ using System.Globalization;
 
 namespace AtisApp.Core.Airports;
 
-/// <summary>Difference between true and magnetic north. A METAR has true wind directions, an ATIS has magnetic ones.
-/// Uses the World Magnetic Model 2025 of NOAA and the British Geological Survey (public domain), valid until 2030.</summary>
+/// <summary>Difference between true and magnetic north by the World Magnetic Model 2025 (NOAA and BGS, public domain), valid until 2030.</summary>
 public static class Magnetic
 {
     const int Degree = 12;
@@ -16,10 +15,11 @@ public static class Magnetic
         latitude = Math.Clamp(latitude, -89.9, 89.9);
         double phi = latitude * Math.PI / 180, lambda = longitude * Math.PI / 180;
 
-        // From latitude on the ellipsoid to latitude on a sphere
+        // Geodetic to geocentric latitude on the WGS 84 ellipsoid
         const double A = 6378.137, B = 6356.7523142, Reference = 6371.2;
         double e2 = 1 - B * B / (A * A), n0 = A / Math.Sqrt(1 - e2 * Math.Pow(Math.Sin(phi), 2));
-        double x0 = (n0 + altitudeKm) * Math.Cos(phi), z0 = (n0 * (1 - e2) + altitudeKm) * Math.Sin(phi), r = Math.Sqrt(x0 * x0 + z0 * z0), sphere = Math.Asin(z0 / r);
+        double x0 = (n0 + altitudeKm) * Math.Cos(phi), z0 = (n0 * (1 - e2) + altitudeKm) * Math.Sin(phi);
+        double r = Math.Sqrt(x0 * x0 + z0 * z0), sphere = Math.Asin(z0 / r);
         double sin = Math.Sin(sphere), cos = Math.Cos(sphere);
 
         // Schmidt semi-normalized Legendre functions
@@ -27,8 +27,15 @@ public static class Magnetic
         p[0, 0] = 1;
         for (int n = 1; n <= Degree + 1; n++)
             for (int m = 0; m <= n; m++)
-                p[n, m] = m == n ? cos * p[n - 1, n - 1] * (n == 1 ? 1 : Math.Sqrt(1 - 1.0 / (2 * n)))
-                    : ((2 * n - 1) * sin * p[n - 1, m] - (n >= 2 && m <= n - 2 ? Math.Sqrt((n - 1) * (n - 1) - m * m) * p[n - 2, m] : 0)) / Math.Sqrt(n * n - m * m);
+            {
+                if (m == n)
+                {
+                    p[n, m] = cos * p[n - 1, n - 1] * (n == 1 ? 1 : Math.Sqrt(1 - 1.0 / (2 * n)));
+                    continue;
+                }
+                double previous = m <= n - 2 ? Math.Sqrt((n - 1) * (n - 1) - m * m) * p[n - 2, m] : 0;
+                p[n, m] = ((2 * n - 1) * sin * p[n - 1, m] - previous) / Math.Sqrt(n * n - m * m);
+            }
 
         double north = 0, east = 0, down = 0;
         for (int n = 1; n <= Degree; n++)
@@ -49,7 +56,8 @@ public static class Magnetic
 
     static (double[,], double[,], double[,], double[,]) Load()
     {
-        double[,] g = new double[Degree + 1, Degree + 1], h = new double[Degree + 1, Degree + 1], gt = new double[Degree + 1, Degree + 1], ht = new double[Degree + 1, Degree + 1];
+        const int Size = Degree + 1;
+        double[,] g = new double[Size, Size], h = new double[Size, Size], gt = new double[Size, Size], ht = new double[Size, Size];
         using var reader = new StreamReader(typeof(Magnetic).Assembly.GetManifestResourceStream("wmm2025.cof")!);
         while (reader.ReadLine() is { } line)
         {

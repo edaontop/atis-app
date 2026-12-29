@@ -3,47 +3,65 @@ using AtisApp.Core.Sources;
 
 namespace AtisApp.Core.Decisions;
 
-/// <summary>Writes an ATIS from a METAR. Weather is copied, never estimated; anything it does not understand is left out.
-/// The order follows FAA JO 7110.65 paragraph 2-9-3 in the US style and ICAO Annex 11 (in Europe SERA.9010) elsewhere.</summary>
+/// <summary>Writes an ATIS from a METAR, in the order of FAA JO 7110.65 2-9-3 or ICAO Annex 11 (SERA.9010).
+/// Codes it does not know are left out.</summary>
 public partial class AtisGenerator
 {
     readonly Dictionary<string, (DateTime MetarTime, char Letter)> letters = [];
 
     /// <param name="approach">"ILS" and similar, null when it is not known.</param>
-    /// <param name="askToReport">False when a controller is online: our letter would only confuse them.</param>
+    /// <param name="askToReport">False when a controller is online, who does not know our letter.</param>
     public string Write(Metar metar, RunwayChoice runway, string? approach = null, double variation = 0, bool askToReport = true)
     {
         char letter = NextLetter(metar);
         string runways = string.Join(" AND ", runway.Runways);
-        string start = $"{metar.Icao} ATIS INFO {letter} {metar.Time:HHmm}Z. ", weather = Weather(metar.Text, variation) + ". ";
-        bool known = runway.Basis != RunwayBasis.None;
+        bool runwayKnown = runway.Basis != RunwayBasis.None;
+
+        var sentences = new List<string> { $"{metar.Icao} ATIS INFO {letter} {metar.Time:HHmm}Z" };
         if (IsAmerican(metar.Text))
         {
-            string storms = string.Concat(Storms(metar.Text).Select(s => s + ". "));
-            string use = !known ? "" : approach != null ? $"{approach} RWY {runways} APCH IN USE. LDG RWY {runways}. " : $"RWY IN USE {runways}. ";
-            return $"{start}{weather}{storms}{use}{(askToReport ? $"ADVS ON INITIAL CTC YOU HAVE INFO {letter}." : "")}".TrimEnd();
+            sentences.Add(Weather(metar.Text, variation));
+            sentences.AddRange(Storms(metar.Text));
+            if (runwayKnown && approach != null) sentences.AddRange([$"{approach} RWY {runways} APCH IN USE", $"LDG RWY {runways}"]);
+            else if (runwayKnown) sentences.Add($"RWY IN USE {runways}");
+            if (askToReport) sentences.Add($"ADVS ON INITIAL CTC YOU HAVE INFO {letter}");
         }
-        return $"{start}{(known ? (approach != null ? approach + " APCH. " : "") + $"RWY IN USE {runways}. " : "")}{weather}{(askToReport ? $"ACK INFO {letter} ON FIRST CTC." : "")}".TrimEnd();
+        else
+        {
+            if (runwayKnown && approach != null) sentences.Add($"{approach} APCH");
+            if (runwayKnown) sentences.Add($"RWY IN USE {runways}");
+            sentences.Add(Weather(metar.Text, variation));
+            if (askToReport) sentences.Add($"ACK INFO {letter} ON FIRST CTC");
+        }
+        return string.Join(". ", sentences) + ".";
     }
 
     /// <summary>The US, Canada and Mexico report miles and inches.</summary>
     static bool IsAmerican(string metar) => American().IsMatch(CurrentWeather(metar));
 
     /// <summary>Lightning and storm clouds from the remarks. The FAA wants them in every ATIS.</summary>
-    public static IEnumerable<string> Storms(string metar) =>
-        metar.Split(" RMK ") is [_, var remarks, ..] ? StormRemark().Matches(remarks).Select(m => LightningType().Replace(m.Value, "LTG")).Distinct() : [];
+    public static IEnumerable<string> Storms(string metar)
+    {
+        if (metar.Split(" RMK ") is not [_, var remarks, ..]) return [];
+        return StormRemark().Matches(remarks).Select(m => LightningType().Replace(m.Value, "LTG")).Distinct();
+    }
 
-    /// <summary>To the nearest ten degrees, the way it is spoken. North is 360.</summary>
-    static string ToMagnetic(string direction, double variation) =>
-        (((int)Math.Round((int.Parse(direction) - variation) / 10, MidpointRounding.AwayFromZero) + 71) % 36 * 10 + 10).ToString("000");
+    /// <summary>Rounded to ten degrees, north is 360.</summary>
+    static string ToMagnetic(string direction, double variation)
+    {
+        int tens = (int)Math.Round((int.Parse(direction) - variation) / 10, MidpointRounding.AwayFromZero);
+        return ((tens + 71) % 36 * 10 + 10).ToString("000");
+    }
 
     /// <summary>Codes in the report that mean something but are not read, for example a misspelled cloud.</summary>
-    public static IEnumerable<string> NotUnderstood(string metar) => CurrentWeather(metar).Split(' ', StringSplitOptions.RemoveEmptyEntries)
-        .Where(t => !Harmless().IsMatch(t) && (VariableDirection().IsMatch(t) ? !Weather(metar).Contains(t) : Weather(t).Length == 0));
+    public static IEnumerable<string> NotUnderstood(string metar)
+    {
+        bool IsRead(string token) => VariableDirection().IsMatch(token) ? Weather(metar).Contains(token) : Weather(token).Length > 0;
+        return CurrentWeather(metar).Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(t => !Harmless().IsMatch(t) && !IsRead(t));
+    }
 
     public static char LetterIn(string text) => text.Split(" INFO ")[1][0];
 
-    // The letter moves by one with every new METAR
     char NextLetter(Metar metar)
     {
         if (!letters.TryGetValue(metar.Icao, out var last))
@@ -65,20 +83,42 @@ public partial class AtisGenerator
         for (int i = 0; i < tokens.Length; i++)
         {
             string t = tokens[i].TrimEnd('/', '=', ':');
-            if (VariableDirection().IsMatch(t) && (result.Count == 0 || !result[^1].EndsWith("KT") && !result[^1].EndsWith("MPS"))) continue;   // means nothing without the wind
-            if (t.Length == 1 && char.IsDigit(t[0]) && i + 1 < tokens.Length && Fraction().IsMatch(tokens[i + 1])) result.Add($"{t} {tokens[++i]}");
-            else if (Direction().Match(t) is { Success: true } d && variation != 0) result.Add(ToMagnetic(d.Groups[1].Value, variation) + (d.Groups[2].Value is ['V', ..] v2 ? "V" + ToMagnetic(v2[1..], variation) : d.Groups[2].Value));
-            else if (Copied().IsMatch(t)) result.Add(t);
-            else if (Meters().Match(t) is { Success: true } v) result.Add(v.Groups[1].Value == "9999" ? "VIS 10KM" : $"VIS {int.Parse(v.Groups[1].Value)}M");
-            else if (Kilometers().IsMatch(t)) result.Add("VIS " + t);
-            else if (Rvr().Match(t) is { Success: true } r)
-                result.Add($"RVR RWY {r.Groups[1].Value} {(r.Groups[2].Value == "P" ? "MORE THAN " : r.Groups[2].Value == "M" ? "LESS THAN " : "")}{int.Parse(r.Groups[3].Value)}{(r.Groups[4].Success ? "FT" : "M")}");
-            else if (AtisSpeech.WeatherWords(t) != null) result.Add(t);
+            bool afterWind = result.Count > 0 && (result[^1].EndsWith("KT") || result[^1].EndsWith("MPS"));
+            if (VariableDirection().IsMatch(t) && !afterWind) continue;
+
+            bool wholeMiles = t.Length == 1 && char.IsDigit(t[0]) && i + 1 < tokens.Length && Fraction().IsMatch(tokens[i + 1]);
+            if (wholeMiles) result.Add($"{t} {tokens[++i]}");
+            else if (Translate(t, variation) is { } code) result.Add(code);
         }
         return string.Join(" ", result);
     }
 
-    // A wind that is not calm, or "200V270"
+    /// <returns>The METAR code as an ATIS writes it, or null when it is not weather.</returns>
+    static string? Translate(string code, double variation)
+    {
+        if (variation != 0 && Direction().Match(code) is { Success: true } wind)
+        {
+            string rest = wind.Groups[2].Value;
+            if (rest[0] == 'V') rest = "V" + ToMagnetic(rest[1..], variation);
+            return ToMagnetic(wind.Groups[1].Value, variation) + rest;
+        }
+        if (Copied().IsMatch(code)) return code;
+        if (Meters().Match(code) is { Success: true } visibility)
+        {
+            string meters = visibility.Groups[1].Value;
+            return meters == "9999" ? "VIS 10KM" : $"VIS {int.Parse(meters)}M";
+        }
+        if (Kilometers().IsMatch(code)) return "VIS " + code;
+        if (Rvr().Match(code) is { Success: true } rvr)
+        {
+            string limit = rvr.Groups[2].Value switch { "P" => "MORE THAN ", "M" => "LESS THAN ", _ => "" };
+            string unit = rvr.Groups[4].Success ? "FT" : "M";
+            return $"RVR RWY {rvr.Groups[1].Value} {limit}{int.Parse(rvr.Groups[3].Value)}{unit}";
+        }
+        return AtisSpeech.WeatherWords(code) != null ? code : null;
+    }
+
+    // "24015KT" unless calm, or "200V270"
     [GeneratedRegex(@"^(\d{3})(V\d{3}|(?!00+(?:KT|MPS))\d{2,3}(?:G\d{2,3})?(?:KT|MPS))$")]
     private static partial Regex Direction();
     [GeneratedRegex(@"\dSM\b|\bA\d{4}\b(?!.*\bQ\d{4})(?<!\bQ\d{4}.*)")]

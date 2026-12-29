@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using AtisApp.Core.Airports;
 
@@ -17,13 +18,13 @@ public class AirportReporter(WebSource source)
     {
         var problems = new List<string>();
         var web = source.Track();
-        // One broken source must not stop the others
         async Task<T?> Try<T>(string name, Task<T> task) where T : class?
         {
             try { return await task; }
             catch (Exception e) when (e is HttpRequestException or JsonException or KeyNotFoundException or InvalidOperationException)
             {
-                string text = e is HttpRequestException { StatusCode: System.Net.HttpStatusCode.TooManyRequests } ? "busy, will try again later" : e.Message;
+                bool busy = e is HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests };
+                string text = busy ? "busy, will try again later" : e.Message;
                 lock (problems) problems.Add($"{name}: {text}");
                 return null;
             }
