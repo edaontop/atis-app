@@ -145,9 +145,9 @@ public partial class MainWindow : Window
     {
         Display(AcarsNote, station != null);
         if (station == null) return;
-        AcarsNote.Text = station.Problem.Length > 0 ? "ACARS: " + station.Problem
-            : station.LastAnswer.Length > 0 ? $"ACARS: {station.LastAnswer}"
-            : station.Connected ? $"ACARS: ready as {station.Callsign}" : "ACARS: not connected yet";
+        AcarsNote.Text = station.Problem.Length > 0 ? "Hoppie: " + station.Problem
+            : station.LastAnswer.Length > 0 ? $"Hoppie: {station.LastAnswer}"
+            : station.Connected ? $"Hoppie: ready as {station.Callsign}" : "Hoppie: not connected yet";
     }
 
     SimulatorLink? Connected => links.FirstOrDefault(l => l.Radios.Count > 0);

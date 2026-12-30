@@ -23,11 +23,11 @@ For flight simulation only. Not affiliated with VATSIM or IVAO.
 
 **Two voices at once?** The simulator has an ATIS of its own on the same frequency. In MSFS turn off "ATC Voices" in the options (Assistance, User Experience).
 
-## ATIS as a text message
+## ATIS as a text message (Hoppie)
 
 Works in aircraft that can send free text (telex) through [Hoppie's ACARS](https://www.hoppie.nl/acars/). Not yet tested in a real cockpit.
 
-1. Open "ACARS settings", enter your own logon code (the same one as in the aircraft) and turn on "Answer ATIS requests".
+1. Open "Hoppie settings", enter your own Hoppie logon code (the same one as in the aircraft) and turn on "Answer ATIS requests".
 2. In the aircraft, send a free text to the station name shown there, with an airport code: `LKPR`, `EGLL ARR` or `EGLL DEP`.
 3. The answer comes in about a minute. It says first whether it is a real-world ATIS or made from the METAR.
 

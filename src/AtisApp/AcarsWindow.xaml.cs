@@ -44,7 +44,7 @@ public partial class AcarsWindow : Window
             return;
         }
         TestButton.IsEnabled = false;
-        Result.Text = "Asking the ACARS network.";
+        Result.Text = "Asking Hoppie.";
         try
         {
             await new Hoppie(http, Code, StationBox.Text).PingAsync();

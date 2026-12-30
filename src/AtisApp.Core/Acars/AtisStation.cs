@@ -120,7 +120,7 @@ public partial class AtisStation(AirportDatabase database, AirportReporter repor
     {
         "invalid logon code" or "illegal logon code" => "The logon code is not valid.",
         "callsign already in use" => "This station name is taken. Wait two minutes or choose another one.",
-        _ => e is AcarsException ? $"ACARS refused the request: {e.Message}." : "No answer from the ACARS network, will try again."
+        _ => e is AcarsException ? $"Hoppie refused the request: {e.Message}." : "No answer from Hoppie, will try again."
     };
 
     public void Dispose()
