@@ -7,6 +7,7 @@ using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Threading;
 using AtisApp.Audio;
+using AtisApp.Core.Acars;
 using AtisApp.Core.Airports;
 using AtisApp.Core.Decisions;
 using AtisApp.Core.Playback;
@@ -35,6 +36,9 @@ public partial class MainWindow : Window
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(0.5) };
     AirportDatabase? database;
     AtisSession? session;
+    Func<Hoppie, AtisStation>? createStation;
+    AtisStation? station;
+    UserSettings saved = new();
     string logProblem = "", shownLinks = "";
     bool listening, settingsLoaded, showParts = Developer;
     RadioState? radio;
@@ -53,7 +57,7 @@ public partial class MainWindow : Window
         NetworkBox.ItemsSource = new[] { "VATSIM", "IVAO", "None" };
         SourceBox.ItemsSource = new[] { "Simulator", "By hand" };
         SourceBox.SelectedIndex = Developer ? 1 : 0;
-        var saved = UserSettings.Load(SettingsFile);
+        saved = UserSettings.Load(SettingsFile);
         NetworkBox.SelectedIndex = Math.Max(0, NetworkBox.Items.IndexOf(saved.Network));
         VolumeSlider.Value = Math.Clamp(saved.Volume, 0, 1);
         PlayOverBox.IsChecked = saved.PlayOverNetworkAtis;
@@ -70,6 +74,7 @@ public partial class MainWindow : Window
     {
         timer.Stop();
         SaveSettings();
+        station?.Dispose();
         foreach (var link in links) link.Dispose();
         output.Dispose();
         http.Dispose();
@@ -93,7 +98,9 @@ public partial class MainWindow : Window
         {
             Decided = Developer ? WriteLog : null
         };
+        createStation = network => new AtisStation(database, reporter, decider, network, Random.Shared.NextDouble);
         ApplySettings();
+        StartAcars();
         PowerButton.IsEnabled = true;
         foreach (var link in links) link.Start();
         if (UsesSimulator) Listen(true);
@@ -119,8 +126,28 @@ public partial class MainWindow : Window
         if (listening && !UsesSimulator && FlyBox.IsChecked == true) DistanceSlider.Value -= 0.5;
         radio = UsesSimulator ? ReadAircraft() : simulator.Read();
         session!.Update(listening ? radio : null, DateTime.UtcNow, UsesSimulator ? null : simulator.Airport);
+        // Polling without a flight would only load the free network
+        if (listening && (!UsesSimulator || radio != null)) station?.Update(session.Settings, DateTime.UtcNow);
         ShowSimulator();
+        ShowAcars();
         ShowStatus();
+    }
+
+    void StartAcars()
+    {
+        station?.Dispose();
+        string code = UserSettings.Unprotect(saved.AcarsSecret);
+        station = saved.AcarsOn && code.Length > 0 ? createStation?.Invoke(new Hoppie(http, code, saved.AcarsStation)) : null;
+        ShowAcars();
+    }
+
+    void ShowAcars()
+    {
+        Display(AcarsNote, station != null);
+        if (station == null) return;
+        AcarsNote.Text = station.Problem.Length > 0 ? "ACARS: " + station.Problem
+            : station.LastAnswer.Length > 0 ? $"ACARS: {station.LastAnswer}"
+            : station.Connected ? $"ACARS: ready as {station.Callsign}" : "ACARS: not connected yet";
     }
 
     SimulatorLink? Connected => links.FirstOrDefault(l => l.Radios.Count > 0);
@@ -171,12 +198,16 @@ public partial class MainWindow : Window
         };
     }
 
-    void SaveSettings() => new UserSettings
+    void SaveSettings()
     {
-        Network = (string)NetworkBox.SelectedItem,
-        Volume = VolumeSlider.Value,
-        PlayOverNetworkAtis = PlayOverBox.IsChecked == true
-    }.Save(SettingsFile);
+        saved = saved with
+        {
+            Network = (string)NetworkBox.SelectedItem,
+            Volume = VolumeSlider.Value,
+            PlayOverNetworkAtis = PlayOverBox.IsChecked == true
+        };
+        saved.Save(SettingsFile);
+    }
 
     void ShowLabels()
     {
@@ -398,6 +429,15 @@ public partial class MainWindow : Window
     {
         Directory.CreateDirectory(log.Folder);
         Process.Start(new ProcessStartInfo(log.Folder) { UseShellExecute = true });
+    }
+
+    void AcarsClicked(object sender, RoutedEventArgs e)
+    {
+        var window = new AcarsWindow(saved, http) { Owner = this };
+        if (window.ShowDialog() != true) return;
+        saved = window.Settings;
+        SaveSettings();
+        StartAcars();
     }
 
     void PowerClicked(object sender, RoutedEventArgs e) => Listen(!listening);

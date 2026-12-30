@@ -44,6 +44,7 @@
             <StackPanel Margin="20,18,20,18">
                 <ItemsControl x:Name="RadioList" ItemTemplate="{StaticResource RadioRow}" />
                 <TextBlock x:Name="SimulatorNote" Foreground="{StaticResource PanelSoft}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                <TextBlock x:Name="AcarsNote" Foreground="{StaticResource PanelSoft}" Margin="0,2,0,0" TextWrapping="Wrap" />
 
                 <StackPanel x:Name="ManualPanel" Margin="0,12,0,0">
                     <TextBlock Text="Airport code" />
@@ -72,6 +73,7 @@
                 <ListBox x:Name="SourceBox" Style="{StaticResource Segments}" SelectionChanged="SourceChanged" AutomationProperties.Name="Tune from" />
 
                 <Button x:Name="PowerButton" Content="Start listening" Padding="10" Margin="0,20,0,0" HorizontalAlignment="Stretch" Click="PowerClicked" IsEnabled="False" />
+                <Button x:Name="AcarsButton" Content="ACARS settings" Padding="8" Margin="0,8,0,0" HorizontalAlignment="Stretch" Click="AcarsClicked" />
                 <Button x:Name="LogButton" Content="Open log folder" Padding="8" Margin="0,8,0,0" HorizontalAlignment="Stretch" Click="LogClicked" />
             </StackPanel>
         </ScrollViewer>

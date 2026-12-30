@@ -1,0 +1,28 @@
+<Window x:Class="AtisApp.AcarsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="ACARS settings" Width="440" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{StaticResource Panel}" Foreground="{StaticResource PanelText}" FontFamily="Segoe UI" FontSize="14">
+    <StackPanel Margin="24,20,24,22">
+        <TextBlock TextWrapping="Wrap" Text="Ask for an ATIS from the cockpit and get it as a text message. This needs an aircraft that can send free text through Hoppie's ACARS." />
+        <CheckBox x:Name="OnBox" Content="Answer ATIS requests" Margin="0,14,0,0" />
+
+        <TextBlock Text="Logon code" Margin="0,14,0,4" />
+        <PasswordBox x:Name="CodeBox" MaxLength="40" PasswordChanged="Changed" AutomationProperties.Name="Logon code" />
+        <TextBlock Margin="0,5,0,0" Foreground="{StaticResource PanelSoft}" FontSize="13" TextWrapping="Wrap">
+            Use the same code as in the aircraft.
+            <Hyperlink NavigateUri="https://www.hoppie.nl/acars/system/register.html" RequestNavigate="LinkClicked" Foreground="#F2B63C">Get a free code</Hyperlink>
+        </TextBlock>
+
+        <TextBlock Text="Station name" Margin="0,14,0,4" />
+        <TextBox x:Name="StationBox" MaxLength="7" CharacterCasing="Upper" TextChanged="Changed" AutomationProperties.Name="Station name" />
+        <TextBlock x:Name="HowTo" Margin="0,5,0,0" Foreground="{StaticResource PanelSoft}" FontSize="13" TextWrapping="Wrap" />
+
+        <TextBlock x:Name="Result" Margin="0,16,0,0" TextWrapping="Wrap" MinHeight="20" AutomationProperties.LiveSetting="Polite" />
+        <DockPanel Margin="0,8,0,0" LastChildFill="False">
+            <Button x:Name="TestButton" Content="Test the code" Padding="14,8" Click="TestClicked" />
+            <Button DockPanel.Dock="Right" Content="Save" Padding="20,8" IsDefault="True" Click="SaveClicked" />
+            <Button DockPanel.Dock="Right" Content="Cancel" Padding="14,8" Margin="0,0,8,0" IsCancel="True" />
+        </DockPanel>
+    </StackPanel>
+</Window>
