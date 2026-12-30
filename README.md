@@ -53,7 +53,7 @@ dotnet run --project tools/AirportInfo -- --accuracy 15 # compare our runway wit
 - [VATSIM](https://vatsim.net) and [IVAO](https://ivao.aero) network data, VATSIM METAR
 - [aviationweather.gov](https://aviationweather.gov) METAR
 - [atis.info](https://atis.info) US digital ATIS
-- [atis.guru](https://atis.guru) digital ATIS worldwide, used with permission, one airport at a time on request
+- [atis.guru](https://atis.guru) digital ATIS worldwide
 - [World Magnetic Model 2025](https://www.ncei.noaa.gov/products/world-magnetic-model) by NOAA and the British Geological Survey
 - [FlightGear](https://gitlab.com/flightgear/fgdata) ATIS frequencies and ILS runways, GPL, see [data/flightgear](data/flightgear)
 - [adsb.lol](https://www.adsb.lol) live aircraft, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)
